@@ -1,0 +1,71 @@
+package com.meidaswell.signalradar.data
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.Query
+import androidx.room.Upsert
+import kotlinx.coroutines.flow.Flow
+
+@Dao
+interface SignalDao {
+    @Query("SELECT * FROM signals ORDER BY lastSeen DESC")
+    fun allSignals(): Flow<List<SignalEntity>>
+
+    @Query("SELECT * FROM signals ORDER BY lastRssi DESC")
+    fun signalsByRssi(): Flow<List<SignalEntity>>
+
+    @Query(
+        "SELECT * FROM signals WHERE label LIKE '%' || :q || '%' " +
+            "OR name LIKE '%' || :q || '%' OR address LIKE '%' || :q || '%' " +
+            "ORDER BY lastSeen DESC"
+    )
+    fun searchSignals(q: String): Flow<List<SignalEntity>>
+
+    @Query("SELECT * FROM signals WHERE label IS NOT NULL ORDER BY lastSeen DESC")
+    fun labeledSignals(): Flow<List<SignalEntity>>
+
+    @Query("SELECT * FROM signals WHERE alert = 1")
+    fun alertSignals(): Flow<List<SignalEntity>>
+
+    @Query("SELECT * FROM signals WHERE alert = 1")
+    suspend fun alertSignalsOnce(): List<SignalEntity>
+
+    @Query("SELECT * FROM signals WHERE id = :id LIMIT 1")
+    suspend fun getById(id: String): SignalEntity?
+
+    @Upsert
+    suspend fun upsert(signal: SignalEntity)
+
+    @Query("UPDATE signals SET label = :label, color = :color, notes = :notes, alert = :alert WHERE id = :id")
+    suspend fun updateLabel(id: String, label: String?, color: Int, notes: String?, alert: Boolean)
+
+    @Query("UPDATE signals SET lastAlertAt = :ts WHERE id = :id")
+    suspend fun setLastAlertAt(id: String, ts: Long)
+
+    @Query("SELECT COUNT(*) FROM signals")
+    suspend fun count(): Int
+
+    @Query("DELETE FROM signals WHERE label IS NULL")
+    suspend fun deleteUnlabeled()
+}
+
+@Dao
+interface SightingDao {
+    @Insert
+    suspend fun insert(sighting: SightingEntity)
+
+    @Query("SELECT * FROM sightings WHERE signalId = :signalId ORDER BY timestamp DESC LIMIT 200")
+    fun sightingsForSignal(signalId: String): Flow<List<SightingEntity>>
+
+    @Query("SELECT * FROM sightings ORDER BY timestamp ASC")
+    suspend fun allSightings(): List<SightingEntity>
+
+    @Query("DELETE FROM sightings WHERE timestamp < :cutoff")
+    suspend fun deleteOlderThan(cutoff: Long)
+
+    @Query("SELECT COUNT(*) FROM sightings WHERE signalId = :signalId")
+    suspend fun countForSignal(signalId: String): Int
+
+    @Query("DELETE FROM sightings WHERE signalId NOT IN (SELECT id FROM signals)")
+    suspend fun deleteOrphans()
+}
