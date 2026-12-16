@@ -1,0 +1,63 @@
+name: Build & Release APK
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install Android SDK packages
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" "platform-tools"
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
+
+      - name: Restore signing keystore
+        run: base64 -d keystore/signal-radar.jks.b64 > keystore/signal-radar.jks
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: '8.7'
+
+      - name: Build release APK
+        run: gradle assembleRelease --stacktrace --no-daemon
+
+      - name: Package assets
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk SignalRadar-v1.0.0.apk
+          sha256sum SignalRadar-v1.0.0.apk | tee SignalRadar-v1.0.0.apk.sha256
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose SignalRadar-v1.0.0.apk | head -5
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SignalRadar-v1.0.0
+          path: |
+            SignalRadar-v1.0.0.apk
+            SignalRadar-v1.0.0.apk.sha256
+
+      - name: Create GitHub Release v1.0.0
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.0
+          name: Signal Radar v1.0.0
+          body_path: RELEASE_NOTES.md
+          files: |
+            SignalRadar-v1.0.0.apk
+            SignalRadar-v1.0.0.apk.sha256
+          fail_on_unmatched_files: true
+          make_latest: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
