@@ -19,6 +19,10 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -62,6 +66,11 @@ fun SettingsScreen(
     val autoClearStale by settings.autoClearStale.collectAsStateWithLifecycle()
     val staleTimeoutMin by settings.staleTimeoutMin.collectAsStateWithLifecycle()
     val keepManualPins by settings.keepManualPinsOnMap.collectAsStateWithLifecycle()
+    val selfAuditEnabled by settings.selfAuditEnabled.collectAsStateWithLifecycle()
+    val auditReport by settings.auditReport.collectAsStateWithLifecycle()
+    val auditScope = rememberCoroutineScope()
+    var auditRunning by remember { mutableStateOf(false) }
+    val auditContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
 
     Column(
         modifier = Modifier
@@ -104,6 +113,61 @@ fun SettingsScreen(
             checked = keepManualPins,
             onCheckedChange = { settings.setKeepManualPinsOnMap(it) }
         )
+        HorizontalDivider()
+
+        Text(
+            "Self-Audit / Auto-Review",
+            style = MaterialTheme.typography.titleLarge,
+            color = Color(0xFF69F0AE)
+        )
+        SettingToggleRow(
+            title = "Auto-review & self-audit",
+            subtitle = "On launch and every 10 minutes, re-checks saved signals offline: fixes classification mistakes and solo Cradlepoints auto-tagged as Police, downgrades auto-tagged Police stuck at one fixed spot, and clears broken links, bad GPS and missing photos. Never changes your manual tags, notes, plates or photos.",
+            checked = selfAuditEnabled,
+            onCheckedChange = { settings.setSelfAuditEnabled(it) }
+        )
+        Button(
+            enabled = !auditRunning,
+            onClick = {
+                auditRunning = true
+                auditScope.launch {
+                    try {
+                        val report = withContext(Dispatchers.IO) {
+                            com.meidaswell.signalradar.audit.SelfAuditEngine(
+                                auditContext, com.meidaswell.signalradar.data.AppDatabase.getInstance(auditContext)
+                            ).run("manual")
+                        }
+                        settings.saveAuditReport(report)
+                    } catch (_: Exception) {
+                    }
+                    auditRunning = false
+                }
+            }
+        ) { Text(if (auditRunning) "Running self-audit…" else "Run Self-Audit Now") }
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Text("Last Audit Report", style = MaterialTheme.typography.bodyLarge)
+            val r = auditReport
+            if (r == null) {
+                Text("Not run yet", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else {
+                Text(
+                    java.text.SimpleDateFormat("MMM d, h:mm a", java.util.Locale.US).format(java.util.Date(r.ranAt)) +
+                        " (" + r.trigger + ")",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    r.summary(),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (r.allClean) Color(0xFF69F0AE) else Color(0xFFFFD54F)
+                )
+                if (!r.allClean) {
+                    Text(
+                        "Reclassified = category corrected · Demoted = auto-tagged Police returned to neutral · Fixed = broken links, bad GPS or missing photo paths cleared",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
         HorizontalDivider()
 
         Text(

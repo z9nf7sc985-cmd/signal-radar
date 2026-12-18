@@ -22,6 +22,29 @@ class SignalRadarApp : Application() {
         Configuration.getInstance().load(this, getSharedPreferences("osmdroid", Context.MODE_PRIVATE))
         createNotificationChannels()
         reclassifyIfUpgraded()
+        startSelfAudit()
+    }
+
+    /** v1.4.1: self-audit on launch and every 10 minutes while the app process is active, when enabled. */
+    private fun startSelfAudit() {
+        val settings = Settings.getInstance(this)
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            var first = true
+            while (true) {
+                if (settings.selfAuditEnabled.value) {
+                    try {
+                        val report = com.meidaswell.signalradar.audit.SelfAuditEngine(
+                            applicationContext, com.meidaswell.signalradar.data.AppDatabase.getInstance(applicationContext)
+                        ).run(if (first) "launch" else "periodic")
+                        settings.saveAuditReport(report)
+                    } catch (e: Exception) {
+                        android.util.Log.w("SignalRadarApp", "Self-audit failed", e)
+                    }
+                }
+                first = false
+                kotlinx.coroutines.delay(10 * 60_000L)
+            }
+        }
     }
 
     /** Once per app versionCode upgrade, re-run the classifier on auto-classified signals. */

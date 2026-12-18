@@ -102,6 +102,31 @@ class Settings private constructor(context: Context) {
     }
     fun setKeepManualPinsOnMap(v: Boolean) { _keepManualPinsOnMap.value = v; prefs.edit().putBoolean("keep_manual_pins_on_map", v).apply() }
 
+    // v1.4.1 Self-Audit / Auto-Review
+    private val _selfAuditEnabled = MutableStateFlow(prefs.getBoolean("self_audit_enabled", true))
+    val selfAuditEnabled: StateFlow<Boolean> = _selfAuditEnabled.asStateFlow()
+    fun setSelfAuditEnabled(v: Boolean) { _selfAuditEnabled.value = v; prefs.edit().putBoolean("self_audit_enabled", v).apply() }
+
+    private val _auditReport = MutableStateFlow(loadAuditReport())
+    val auditReport: StateFlow<com.meidaswell.signalradar.audit.AuditReport?> = _auditReport.asStateFlow()
+
+    private fun loadAuditReport(): com.meidaswell.signalradar.audit.AuditReport? {
+        val at = prefs.getLong("audit_ran_at", 0L)
+        if (at == 0L) return null
+        return com.meidaswell.signalradar.audit.AuditReport(
+            at, prefs.getInt("audit_checked", 0), prefs.getInt("audit_reclassified", 0),
+            prefs.getInt("audit_demoted", 0), prefs.getInt("audit_fixed", 0),
+            prefs.getString("audit_trigger", "") ?: ""
+        )
+    }
+
+    fun saveAuditReport(r: com.meidaswell.signalradar.audit.AuditReport) {
+        prefs.edit().putLong("audit_ran_at", r.ranAt).putInt("audit_checked", r.checked)
+            .putInt("audit_reclassified", r.reclassified).putInt("audit_demoted", r.demoted)
+            .putInt("audit_fixed", r.fixed).putString("audit_trigger", r.trigger).apply()
+        _auditReport.value = r
+    }
+
     private val _correlationMinCoSightings = MutableStateFlow(prefs.getInt("correlation_min_co_sightings", 4).coerceIn(4, 10))
     val correlationMinCoSightings: StateFlow<Int> = _correlationMinCoSightings.asStateFlow()
 

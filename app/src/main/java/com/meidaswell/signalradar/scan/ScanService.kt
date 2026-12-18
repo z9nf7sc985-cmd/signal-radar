@@ -604,7 +604,8 @@ class ScanService : LifecycleService() {
             )
             if (!travel.suppressBeep && shouldBeepFor(s, trend, now)) beepCandidates.add(detections.last())
             if (settings.policeAutoTag.value && id !in autoTaggedIds &&
-                s.label.isNullOrBlank() && !s.manualCategory && s.tagGroup == null
+                s.label.isNullOrBlank() && !s.manualCategory && s.tagGroup == null &&
+                s.notes?.contains(com.meidaswell.signalradar.audit.SelfAuditEngine.STATIONARY_NOTE) != true
             ) {
                 autoTaggedIds.add(id)
                 val subtag = if (a.tier == com.meidaswell.signalradar.classify.PoliceMatchTier.SCANNER_RADIO) "Scanner / Radio" else "Police"

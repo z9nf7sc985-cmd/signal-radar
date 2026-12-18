@@ -36,5 +36,13 @@ Leftover signals that dropped off no longer clutter the Radar and Map, so active
   3. your own **manual Police tag**.
 - Toughbook / Getac MDTs keep their previous scoring.
 
+### New: Self-Audit / Auto-Review (Settings › Self-Audit / Auto-Review)
+- **Auto-review & self-audit** toggle (default ON), a **Run Self-Audit Now** button, and a **Last Audit Report** showing when it last ran, how many signals were checked, how many were reclassified, how many auto-tagged Police were demoted, and how many broken links / bad entries were fixed, or "All clean".
+- Runs on app launch and every 10 minutes while the app is active (when enabled), fully offline on the saved database.
+- **Rule re-verification:** re-checks signals you didn't categorize yourself against the current classifier, fixing Building / Facility false positives, and demotes solo Cradlepoint / generic fleet routers that were auto-tagged as Police back to neutral Fleet.
+- **Stationary check:** an auto-tagged Police signal seen at the same spot (within ~25 m) across more than 30 minutes is treated as a fixed building / utility router and downgraded; it won't be auto-tagged again.
+- **Data hygiene:** clears broken correlation links (parent missing, or parent no longer a police device), clears invalid (0.0, 0.0) GPS locations, and clears photo paths whose file no longer exists.
+- Never overwrites your manual tags, notes, license plates or valid vehicle photos, and never deletes signals.
+
 ### From v1.4.0
 Get Directions (signal pins, address search, long-press pin, and from the tag dialog on the Signals list / Radar), in-app Navigation Mode with turn-by-turn banner, rerouting and offline direct guidance, and Direction-of-Travel Filtering in Police Detection Mode.

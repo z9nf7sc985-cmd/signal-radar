@@ -83,6 +83,9 @@ interface SignalDao {
     @Query("UPDATE signals SET licensePlate = :plate, photoPath = :photoPath WHERE id = :id")
     suspend fun updatePlatePhoto(id: String, plate: String?, photoPath: String?)
 
+    @Query("UPDATE signals SET estLat = NULL, estLon = NULL, weightSum = 0.0 WHERE id = :id")
+    suspend fun clearLocation(id: String)
+
     @Query("SELECT COUNT(*) FROM signals")
     suspend fun count(): Int
 
