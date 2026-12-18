@@ -22,6 +22,8 @@ import androidx.compose.material.icons.filled.PhoneIphone
 import androidx.compose.material.icons.filled.Router
 import androidx.compose.material.icons.filled.TrackChanges
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.filled.SettingsInputAntenna
+import androidx.compose.material.icons.filled.Apartment
 import androidx.compose.material.icons.filled.Watch
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -37,6 +39,7 @@ enum class EmergencySubtype(val label: String, val colorArgb: Int) {
     POLICE("Police", 0xFF2979FF.toInt()),
     FIRE("Fire", 0xFFFF5722.toInt()),
     EMS("EMS", 0xFFFF1744.toInt()),
+    SCANNER_RADIO("Scanner / Radio", 0xFFD500F9.toInt()),
     GENERAL("Emergency", 0xFFFFAB00.toInt())
 }
 
@@ -49,6 +52,13 @@ fun resolveEmergencySubtype(signal: SignalEntity): EmergencySubtype {
     ).joinToString(" ").lowercase()
 
     return when {
+        combined.contains("scanner/radio") || combined.contains("scanner / radio") ||
+            listOf(
+                "scanner", "uniden", "whistler", "bcd536", "bcd436", "sds100", "sds200", "homepatrol",
+                "broadcastify", "kenwood", "icom", "yaesu", "harris", "btech", "anytone", "talkpod",
+                "valentine", "v1connection", "radenso", "escort", "maxcam", "mototrbo",
+            ).any { combined.contains(it) } -> EmergencySubtype.SCANNER_RADIO
+
         combined.contains("police") || combined.contains("sheriff") ||
             combined.contains("chp") || combined.contains("trooper") ||
             combined.contains("patrol") || combined.contains("squad") ||
@@ -72,6 +82,7 @@ fun categoryIcon(category: DeviceCategory, signal: SignalEntity? = null): ImageV
             EmergencySubtype.POLICE -> Icons.Default.LocalPolice
             EmergencySubtype.FIRE -> Icons.Default.LocalFireDepartment
             EmergencySubtype.EMS -> Icons.Default.LocalHospital
+            EmergencySubtype.SCANNER_RADIO -> Icons.Default.SettingsInputAntenna
             EmergencySubtype.GENERAL -> Icons.Default.Warning
         }
     }
@@ -86,6 +97,7 @@ fun categoryIcon(category: DeviceCategory, signal: SignalEntity? = null): ImageV
         DeviceCategory.ROUTER_HOTSPOT -> Icons.Default.Router
         DeviceCategory.COMPUTER -> Icons.Default.Computer
         DeviceCategory.SMART_HOME -> Icons.Default.Home
+        DeviceCategory.BUILDING_FACILITY -> Icons.Default.Apartment
         DeviceCategory.UNKNOWN -> Icons.Default.DevicesOther
     }
 }
@@ -177,6 +189,40 @@ fun DrawScope.drawEmergencyRadarIcon(
                 color = Color.White,
                 topLeft = Offset(cx - barLong / 2f, cy - barThick / 2f),
                 size = Size(barLong, barThick)
+            )
+        }
+
+        EmergencySubtype.SCANNER_RADIO -> {
+            // Purple handheld radio with antenna + radio waves
+            val bodyW = radius * 1.1f
+            val bodyH = radius * 1.5f
+            drawRoundRect(
+                color = Color(0xFFD500F9),
+                topLeft = Offset(cx - bodyW / 2f, cy - bodyH * 0.25f),
+                size = Size(bodyW, bodyH),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(radius * 0.2f)
+            )
+            drawRoundRect(
+                color = Color.White,
+                topLeft = Offset(cx - bodyW / 2f, cy - bodyH * 0.25f),
+                size = Size(bodyW, bodyH),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(radius * 0.2f),
+                style = Stroke(width = radius * 0.16f)
+            )
+            // antenna
+            drawLine(Color.White, Offset(cx + bodyW * 0.25f, cy - bodyH * 0.25f), Offset(cx + bodyW * 0.35f, cy - radius * 1.25f), radius * 0.18f)
+            // screen
+            drawRect(Color(0xFF00E5FF), Offset(cx - bodyW * 0.3f, cy - bodyH * 0.08f), Size(bodyW * 0.6f, bodyH * 0.28f))
+            // speaker grille
+            drawLine(Color.White, Offset(cx - bodyW * 0.28f, cy + bodyH * 0.42f), Offset(cx + bodyW * 0.28f, cy + bodyH * 0.42f), radius * 0.12f)
+            drawLine(Color.White, Offset(cx - bodyW * 0.28f, cy + bodyH * 0.6f), Offset(cx + bodyW * 0.28f, cy + bodyH * 0.6f), radius * 0.12f)
+            // radio waves
+            drawArc(
+                color = Color(0xFFFF1744),
+                startAngle = -60f, sweepAngle = 120f, useCenter = false,
+                topLeft = Offset(cx + bodyW * 0.1f, cy - radius * 1.45f),
+                size = Size(radius * 0.9f, radius * 0.9f),
+                style = Stroke(width = radius * 0.16f)
             )
         }
 
@@ -276,6 +322,23 @@ fun createEmergencyMapMarker(context: Context, subtype: EmergencySubtype): Drawa
             val barT = r * 0.4f
             canvas.drawRect(cx - barT / 2f, cy - barL / 2f, cx + barT / 2f, cy + barL / 2f, fillPaint)
             canvas.drawRect(cx - barL / 2f, cy - barT / 2f, cx + barL / 2f, cy + barT / 2f, fillPaint)
+        }
+
+        EmergencySubtype.SCANNER_RADIO -> {
+            fillPaint.color = 0xFFD500F9.toInt()
+            canvas.drawRoundRect(cx - r * 0.55f, cy - r * 0.35f, cx + r * 0.55f, cy + r * 1.1f, 6f, 6f, fillPaint)
+            strokePaint.color = android.graphics.Color.WHITE
+            strokePaint.strokeWidth = 3.5f
+            canvas.drawRoundRect(cx - r * 0.55f, cy - r * 0.35f, cx + r * 0.55f, cy + r * 1.1f, 6f, 6f, strokePaint)
+            strokePaint.strokeWidth = 4f
+            canvas.drawLine(cx + r * 0.25f, cy - r * 0.35f, cx + r * 0.4f, cy - r * 1.15f, strokePaint)
+            fillPaint.color = 0xFF00E5FF.toInt()
+            canvas.drawRect(cx - r * 0.35f, cy - r * 0.15f, cx + r * 0.35f, cy + r * 0.2f, fillPaint)
+            fillPaint.color = android.graphics.Color.WHITE
+            canvas.drawRect(cx - r * 0.32f, cy + r * 0.45f, cx + r * 0.32f, cy + r * 0.52f, fillPaint)
+            canvas.drawRect(cx - r * 0.32f, cy + r * 0.68f, cx + r * 0.32f, cy + r * 0.75f, fillPaint)
+            strokePaint.color = 0xFFFF1744.toInt()
+            canvas.drawArc(cx + r * 0.05f, cy - r * 1.3f, cx + r * 1.05f, cy - r * 0.3f, -60f, 120f, false, strokePaint)
         }
 
         EmergencySubtype.GENERAL -> {

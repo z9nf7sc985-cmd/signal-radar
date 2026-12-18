@@ -61,6 +61,10 @@ class Settings private constructor(context: Context) {
     private val _radarTransport = MutableStateFlow(prefs.getString(KEY_RADAR_TRANSPORT, "ALL") ?: "ALL")
     val radarTransport: StateFlow<String> = _radarTransport.asStateFlow()
 
+    var lastClassifierVersion: Int
+        get() = prefs.getInt("last_classifier_version", 0)
+        set(value) { prefs.edit().putInt("last_classifier_version", value).apply() }
+
     fun setScanIntervalSec(value: Int) {
         val v = value.coerceIn(30, 300)
         _scanIntervalSec.value = v

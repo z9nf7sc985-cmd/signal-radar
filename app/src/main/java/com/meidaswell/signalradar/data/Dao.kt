@@ -65,6 +65,12 @@ interface SignalDao {
     @Query("UPDATE signals SET lastAlertAt = :ts WHERE id = :id")
     suspend fun setLastAlertAt(id: String, ts: Long)
 
+    @Query("SELECT * FROM signals")
+    suspend fun allSignalsOnce(): List<SignalEntity>
+
+    @Query("UPDATE signals SET category = :category, categoryReason = :reason, color = :color WHERE id = :id")
+    suspend fun updateAutoCategory(id: String, category: String, reason: String?, color: Int)
+
     @Query("SELECT COUNT(*) FROM signals")
     suspend fun count(): Int
 

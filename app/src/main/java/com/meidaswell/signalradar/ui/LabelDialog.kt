@@ -66,6 +66,7 @@ private val quickPresets = listOf(
     QuickPreset("Police", "EMERGENCY", DeviceCategory.EMERGENCY_FLEET.code, "Police", 0xFF2979FF.toInt(), true, "Police"),
     QuickPreset("Fire", "EMERGENCY", DeviceCategory.EMERGENCY_FLEET.code, "Fire", 0xFFFF5722.toInt(), true, "Fire Unit"),
     QuickPreset("EMS", "EMERGENCY", DeviceCategory.EMERGENCY_FLEET.code, "EMS", 0xFFFF1744.toInt(), true, "EMS / Ambulance"),
+    QuickPreset("Scanner / Radio", "EMERGENCY", DeviceCategory.EMERGENCY_FLEET.code, "Scanner / Radio", 0xFFD500F9.toInt(), true, "Scanner / Radio"),
     QuickPreset("Fleet / Tow", "EMERGENCY", DeviceCategory.EMERGENCY_FLEET.code, "Utility / Tow", 0xFFFFAB00.toInt(), true, "Emergency / Fleet"),
     QuickPreset("My Phone", "PERSONAL", DeviceCategory.APPLE_DEVICE.code, "My Phone", 0xFF00E5FF.toInt(), false, "My Phone"),
     QuickPreset("My Car", "PERSONAL", DeviceCategory.VEHICLE.code, "My Car", 0xFF39FF14.toInt(), false, "My Car"),

@@ -128,6 +128,7 @@ class Repository(private val db: AppDatabase) {
                 } else {
                     val existingCat = DeviceCategory.fromCode(existing.category)
                     val shouldReplace = existingCat == DeviceCategory.UNKNOWN ||
+                        existingCat == DeviceCategory.EMERGENCY_FLEET ||
                         classification.category == DeviceCategory.EMERGENCY_FLEET ||
                         (classification.category != DeviceCategory.UNKNOWN && classification.confidence >= 60)
                     if (shouldReplace) {
@@ -202,6 +203,36 @@ class Repository(private val db: AppDatabase) {
             emergencySubtag = emergencySubtag,
             tagGroup = tagGroup
         )
+    }
+
+    /**
+     * Re-runs the classifier on every signal that was NOT manually categorized.
+     * Labels, notes, alert flags, tag groups and manual categories are preserved.
+     * Returns the number of signals whose category changed.
+     */
+    suspend fun reclassifyAutoSignals(): Int = mutex.withLock {
+        var changed = 0
+        for (s in db.signalDao().allSignalsOnce()) {
+            if (s.manualCategory) continue
+            val mfrId = s.manufacturer?.let { m ->
+                Regex("0x([0-9A-Fa-f]{4})").find(m)?.groupValues?.get(1)?.toIntOrNull(16)
+            }
+            val result = DeviceClassifier.classify(
+                ClassificationInput(
+                    type = s.type,
+                    address = s.address,
+                    name = s.name,
+                    manufacturerId = mfrId,
+                    randomized = s.randomized
+                )
+            )
+            if (result.category.code != s.category || result.reason != s.categoryReason) {
+                val color = if (s.label.isNullOrBlank() && s.tagGroup == null) result.category.colorArgb else s.color
+                db.signalDao().updateAutoCategory(s.id, result.category.code, result.reason, color)
+                if (result.category.code != s.category) changed++
+            }
+        }
+        changed
     }
 
     suspend fun clearUnlabeled() {

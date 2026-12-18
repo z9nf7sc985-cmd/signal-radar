@@ -6,6 +6,13 @@ import android.app.NotificationManager
 import android.content.Context
 import android.graphics.Color
 import android.os.Build
+import com.meidaswell.signalradar.data.AppDatabase
+import com.meidaswell.signalradar.data.Repository
+import com.meidaswell.signalradar.settings.Settings
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import org.osmdroid.config.Configuration
 
 class SignalRadarApp : Application() {
@@ -14,6 +21,21 @@ class SignalRadarApp : Application() {
         Configuration.getInstance().userAgentValue = BuildConfig.APPLICATION_ID
         Configuration.getInstance().load(this, getSharedPreferences("osmdroid", Context.MODE_PRIVATE))
         createNotificationChannels()
+        reclassifyIfUpgraded()
+    }
+
+    /** Once per app versionCode upgrade, re-run the classifier on auto-classified signals. */
+    private fun reclassifyIfUpgraded() {
+        val settings = Settings.getInstance(this)
+        if (settings.lastClassifierVersion >= BuildConfig.VERSION_CODE) return
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            try {
+                Repository(AppDatabase.getInstance(applicationContext)).reclassifyAutoSignals()
+                settings.lastClassifierVersion = BuildConfig.VERSION_CODE
+            } catch (e: Exception) {
+                android.util.Log.w("SignalRadarApp", "Reclassify on upgrade failed", e)
+            }
+        }
     }
 
     private fun createNotificationChannels() {

@@ -16,6 +16,7 @@ enum class DeviceCategory(
     ROUTER_HOTSPOT("ROUTER_HOTSPOT", "Router / Hotspot", 0xFF40C4FF.toInt()),
     COMPUTER("COMPUTER", "Computer / Laptop", 0xFFB388FF.toInt()),
     SMART_HOME("SMART_HOME", "Smart Home / IoT", 0xFF80CBC4.toInt()),
+    BUILDING_FACILITY("BUILDING_FACILITY", "Building / Facility", 0xFFBCAAA4.toInt()),
     UNKNOWN("UNKNOWN", "Unknown", 0xFF90A4AE.toInt());
 
     companion object {
@@ -49,15 +50,53 @@ data class ClassificationResult(
 
 object DeviceClassifier {
 
+    // v1.2.0: emergency VEHICLE / public-safety vehicle equipment only.
+    // Removed "shasta" (matched Shasta Regional Medical Center / Shasta College buildings)
+    // and "sierra" (too broad); "medic" now needs a word boundary so it doesn't match "medical".
     private val EMERGENCY_KEYWORDS = listOf(
         "axon", "taser", "ab3", "ab4", "watchguard", "4re", "v300", "apx", "xts",
-        "mototrbo", "cradlepoint", "ibr900", "ibr1700", "r1900", "cp-", "sierra",
+        "mototrbo", "cradlepoint", "ibr900", "ibr1700", "r1900", "cp-", "sierra wireless",
         "airlink", "mp70", "rv50", "xr80", "xr90", "pepwave", "peplink", "toughbook",
         "cf-", "fz-", "getac", "whelen", "federal signal", "fedsig", "stalker",
         "kustom", "decatur", "flock", "bodyworn", "firstnet", "patrol", "squad",
-        "rescue", "medic", "ambulance", "fire", "ems", "sheriff", "police", "chp",
-        "trooper", "highway patrol", "calfire", "redding pd", "shasta",
+        "rescue", "medic", "paramedic", "ambulance", "fire", "ems", "sheriff", "police", "chp",
+        "trooper", "highway patrol", "calfire", "cal fire",
+        "redding pd", "redding fire", "anderson pd", "shasta sheriff", "shascom",
     )
+
+    // Police scanners, LMR/P25/ham radio gear, and BT/Wi-Fi radar detectors.
+    private val SCANNER_RADIO_KEYWORDS = listOf(
+        "bcd536hp", "bcd436hp", "bcd996", "sds100", "sds200", "uniden", "whistler",
+        "trx-1", "trx-2", "homepatrol", "home patrol", "scanner", "broadcastify",
+        "kenwood", "icom", "yaesu", "harris", "btech", "vr-n7500", "vr-n76", "pryme",
+        "stone mountain", "klein", "otto", "talkpod", "anytone",
+        "v1connection", "valentine one", "valentine1", "escort", "maxcam", "max cam",
+        "radenso", "uniden r4", "uniden r8", "uniden r7",
+    )
+    private val SCANNER_RADIO_BOUNDARY = setOf(
+        "uniden", "whistler", "scanner", "kenwood", "icom", "yaesu", "harris", "btech",
+        "pryme", "klein", "otto", "escort", "maxcam",
+    )
+
+    // Fixed building / venue Wi-Fi networks: never auto-Emergency unless a vehicle-hardware
+    // or scanner/radio signature is also present.
+    private val FACILITY_KEYWORDS = listOf(
+        "hospital", "medical", "medical center", "medical ctr", "clinic", "college", "university",
+        "school", "campus", "guest", "public wifi", "public wi-fi", "library", "hotel",
+        "motel", "inn", "resort", "church", "mall", "plaza", "cafe", "coffee", "restaurant",
+        "starbucks", "walmart", "target", "costco", "safeway", "raleys", "raley's", "winco",
+        "office", "staff", "student", "eduroam", "xfinitywifi", "attwifi",
+    )
+    private val FACILITY_BOUNDARY = setOf("inn", "mall", "cafe", "school", "office", "staff", "target", "medical")
+
+    private val VEHICLE_HARDWARE_OVERRIDE = setOf(
+        "axon", "taser", "ab3", "ab4", "watchguard", "4re", "v300", "apx", "xts", "mototrbo",
+        "cradlepoint", "ibr900", "ibr1700", "r1900", "sierra wireless", "airlink", "pepwave",
+        "peplink", "toughbook", "getac", "ambulance", "patrol", "squad", "chp", "redding pd",
+        "shasta sheriff", "shascom",
+    )
+
+    private val TOUGHBOOK_HINTS = listOf("toughbook", "cf-", "fz-", "mobile", "fleet", "mdt")
 
     private val VEHICLE_KEYWORDS = listOf(
         "sync", "uconnect", "carplay", "android auto", "handsfreelink", "mylink",
@@ -123,9 +162,7 @@ object DeviceClassifier {
         put("44:AA:E8", "Sierra Wireless" to DeviceCategory.EMERGENCY_FLEET)
         put("00:1A:DD", "Peplink/Pepwave" to DeviceCategory.EMERGENCY_FLEET)
         put("10:56:CA", "Peplink/Pepwave" to DeviceCategory.EMERGENCY_FLEET)
-        put("00:80:45", "Panasonic" to DeviceCategory.EMERGENCY_FLEET)
-        put("08:00:23", "Panasonic" to DeviceCategory.EMERGENCY_FLEET)
-        put("8C:C1:21", "Panasonic" to DeviceCategory.EMERGENCY_FLEET)
+        // Panasonic OUIs are handled separately: only Emergency with a Toughbook/mobile hint.
         put("00:1F:E2", "Getac" to DeviceCategory.EMERGENCY_FLEET)
 
         // Routers
@@ -168,10 +205,24 @@ object DeviceClassifier {
     fun classify(input: ClassificationInput): ClassificationResult {
         val name = input.name?.trim()?.lowercase().orEmpty()
 
-        // 1. Emergency / Fleet (with word-boundary checks for short tokens & consumer "Fire TV" exclusion)
+        // 1a. Scanner / Radio gear (counted as Emergency)
+        if (name.isNotEmpty()) {
+            val scanner = matchScannerRadio(name)
+            if (scanner != null) {
+                return ClassificationResult(
+                    DeviceCategory.EMERGENCY_FLEET,
+                    "Scanner/Radio: $scanner",
+                    92,
+                )
+            }
+        }
+
+        // 1b. Emergency vehicles / public-safety vehicle gear.
+        // Fixed building / venue networks are blocked unless a vehicle-hardware signature matched.
+        val facility = if (name.isNotEmpty()) matchFacility(name) else null
         if (name.isNotEmpty()) {
             val keyword = matchEmergencyKeyword(name)
-            if (keyword != null) {
+            if (keyword != null && (facility == null || keyword in VEHICLE_HARDWARE_OVERRIDE)) {
                 return ClassificationResult(
                     DeviceCategory.EMERGENCY_FLEET,
                     "Name keyword: $keyword",
@@ -179,12 +230,24 @@ object DeviceClassifier {
                 )
             }
         }
+        if (facility != null && input.type.equals("WIFI", ignoreCase = true)) {
+            return ClassificationResult(
+                DeviceCategory.BUILDING_FACILITY,
+                "Building / venue Wi-Fi: $facility",
+                85,
+            )
+        }
         val oui = if (input.randomized || !isGlobalUnicast(input.address)) {
             null
         } else {
             OUI_TABLE[ouiPrefix(input.address)]
         }
-        if (oui != null && oui.second == DeviceCategory.EMERGENCY_FLEET) {
+        if (facility == null && !input.randomized && isGlobalUnicast(input.address) &&
+            isPanasonicOui(input.address) && TOUGHBOOK_HINTS.any { name.contains(it) }
+        ) {
+            return ClassificationResult(DeviceCategory.EMERGENCY_FLEET, "OUI: Panasonic + Toughbook/mobile hint", 80)
+        }
+        if (facility == null && oui != null && oui.second == DeviceCategory.EMERGENCY_FLEET) {
             return ClassificationResult(
                 DeviceCategory.EMERGENCY_FLEET,
                 "OUI: ${oui.first}",
@@ -346,6 +409,10 @@ object DeviceClassifier {
             if (codResult != null) return codResult
         }
 
+        if (facility != null) {
+            return ClassificationResult(DeviceCategory.BUILDING_FACILITY, "Building / venue: $facility", 70)
+        }
+
         // 6. Non-emergency OUI fallback, then Wi-Fi / unknown
         if (oui != null) {
             return ClassificationResult(oui.second, "OUI: ${oui.first}", 85)
@@ -405,8 +472,26 @@ object DeviceClassifier {
         "fire tv", "firetv", "fire stick", "firestick", "kindle fire", "fire tablet", "firefox", "campfire", "bonfire", "spitfire", "wildfire"
     )
     private val WORD_BOUNDARY_EMERGENCY = setOf(
-        "ab3", "ab4", "4re", "v300", "apx", "xts", "ems", "chp", "fire"
+        "ab3", "ab4", "4re", "v300", "apx", "xts", "ems", "chp", "fire", "medic", "squad",
+        "rescue", "flock", "patrol",
     )
+
+    private fun matchesKeyword(name: String, kw: String, boundary: Boolean): Boolean {
+        return when {
+            boundary -> Regex("(^|[^a-z0-9])" + Regex.escape(kw) + "([^a-z0-9]|$)").containsMatchIn(name)
+            kw.endsWith("-") -> Regex("(^|[^a-z0-9])" + Regex.escape(kw)).containsMatchIn(name)
+            else -> name.contains(kw)
+        }
+    }
+
+    private fun matchScannerRadio(name: String): String? =
+        SCANNER_RADIO_KEYWORDS.firstOrNull { matchesKeyword(name, it, it in SCANNER_RADIO_BOUNDARY) }
+
+    private fun matchFacility(name: String): String? =
+        FACILITY_KEYWORDS.firstOrNull { matchesKeyword(name, it, it in FACILITY_BOUNDARY) }
+
+    private fun isPanasonicOui(address: String): Boolean =
+        ouiPrefix(address) in setOf("00:80:45", "08:00:23", "8C:C1:21")
 
     private fun matchEmergencyKeyword(name: String): String? {
         val isConsumerFire = NON_EMERGENCY_FIRE_EXCLUSIONS.any { name.contains(it) }
