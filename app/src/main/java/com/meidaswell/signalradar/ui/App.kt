@@ -89,6 +89,15 @@ fun SignalRadarRoot(viewModel: MainViewModel = viewModel()) {
     }
 
     val navController = rememberNavController()
+    val openMapRequests by com.meidaswell.signalradar.nav.NavRequests.openMapRequests.collectAsStateWithLifecycle()
+    androidx.compose.runtime.LaunchedEffect(openMapRequests) {
+        if (openMapRequests > 0) {
+            navController.navigate("map") {
+                popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                launchSingleTop = true
+            }
+        }
+    }
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route ?: "radar"
 

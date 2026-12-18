@@ -1,27 +1,25 @@
-Signal Radar **v1.3.0** — installs over v1.2.0 / v1.1.0 / v1.0.0 (same package, same signing key). Database upgrade 2 → 3 only adds two link columns, so saved signals and tags are kept.
+# Signal Radar v1.4.0
 
-**Download:** `SignalRadar-v1.3.0.apk` (versionCode 4, Android 8.0+).
+Installs over v1.3.0 / v1.2.0 / v1.1.0 / v1.0.0 (same package, same signing key). No database change (DB version 3), so saved signals, labels and tags are kept.
 
-### New: Police Detection Mode (Settings › Police Detection Mode)
-Separate from Emergency-Only Mode, and off until you turn it on. A **Police Mode** chip on the Radar screen toggles it too.
-- **Confidence scoring:** manual Police / Scanner tags = 100%; strong law-enforcement signatures (Axon, WatchGuard, APX, sheriff, CHP, Redding PD, Stalker, Whelen, Axon/Motorola Solutions hardware addresses) = 90–95%; police scanner/radio gear = 85%; generic fleet routers/MDTs (Cradlepoint, Peplink, Sierra Wireless, Toughbook, Getac, FirstNet) start at 72% and rise with repeated sightings or a strong signal. Fire, EMS, Building / Facility and consumer devices are excluded unless you tag them Police.
-- **Confidence threshold** slider (60–95%, default 80%) and **Require repeated sightings** (1–5, default 2) for fleet routers.
-- **Beep on Approach:** radar-detector style chirps that speed up as a confirmed police signal gets closer. It only beeps when the distance is closing: either you're moving (~3 mph or more) with the signal ahead (within ±65°) and the GPS distance shrinking, or the signal's strength is rising by about 5 dBm or more over the last ~15 s (for example a patrol car driving toward you while you're stopped). If you're both parked and the signal is steady, or you're moving apart or have passed it, it stays silent while the Radar HUD still shows the detection. The **Beep on Approach** toggle is in Settings and on the Radar HUD.
-- **Radar HUD:** "POLICE MODE · CLEAR" in blue, or "POLICE DETECTED · ~24 m (~79 ft) · 95%" flashing red/blue with the device and match reason. The sweep turns blue in police mode and red when a police signal is detected, with pulsing red/blue rings around confirmed police dots.
-- **Auto-tag confirmed police vehicles** (default ON): marks confirmed signals as "Police Vehicle (Axon)" etc., sets the Police tag and turns on alerts. Never changes a signal you labeled, categorized or grouped yourself.
+**Download:** `SignalRadar-v1.4.0.apk` (versionCode 5, Android 8.0+).
 
-### New: Signal Correlation (co-movement linking)
-- While Police Detection Mode is on, other live signals seen together with a confirmed police signal are tracked. A link needs at least **4 consistent co-sightings** (setting: 4–10) within ~12 dBm of each other. One overlap never links. Staying together while moving 30 m or more raises confidence.
-- Linked signals show "Linked to <police signal> · 84%" on the Signals screen, and the police signal shows how many signals are linked to it. On the Radar, a dashed line connects a confirmed police dot to its live linked companions (60%+).
-- Signals tagged Personal and Building / Facility networks are never linked.
-- Links are saved in the database.
+### New: Get Directions
+- **Tap a signal pin on the Map:** a card shows the signal's icon, distance, plate (if saved), and **Get Directions**, **Tag / Edit** and **Maps ↗** (opens Google Maps navigation).
+- **Search bar on the Map:** "Search address or place…" looks up addresses and places (OpenStreetMap Nominatim, biased near your GPS or Redding) and routes to the one you pick.
+- **Long-press anywhere on the Map** to drop a pin, then tap **Get Directions**.
+- **Any spotted sighting from the Signals list or Radar:** tap it to open its tag dialog, which now has a **Get Directions** button at the top (shown when the signal has a saved GPS location). Tapping it jumps to the **Map** tab and starts navigation to that sighting's estimated location.
 
-### New: License Plate + Vehicle Photo
-- The tag dialog has a **License Plate** field and **Take Photo**, **Choose Photo** and **Remove Photo** buttons, with a thumbnail preview of the saved photo.
-- Signals list cards show a "PLATE: 8ABC123" badge and a small photo thumbnail.
-- Photos are stored privately in the app's own storage. License plates are included in the CSV export.
+### New: Navigation Mode (in the Map tab)
+- Driving route from the free public OSRM router (router.project-osrm.org) drawn as a blue line, with a destination marker.
+- **Top banner** with the next turn arrow, instruction and distance to the maneuver; it advances as you pass each turn.
+- **Auto-reroute** when you stay more than ~80 m off the route for ~6 s.
+- **Bottom bar** with ETA, remaining distance, destination name, Heading-up / North-up toggle, **Maps ↗** and a red **End** button.
+- **Heading-up driving camera** (zoom ~17) that follows you; dragging the map pauses following and shows a **Recenter** pill.
+- **No internet?** Falls back to a dashed cyan direct line to the destination with straight-line distance and compass bearing, plus a **Retry** button.
+- "Arrived" is shown within ~30 m of the destination.
+- Signal pins, emergency icons, cluster halos and police mode indicators keep working while navigating.
 
-### Caveats
-- Detection relies on names, hardware addresses and Bluetooth details that police equipment broadcasts. It can't detect every police vehicle, and fleet routers used by non-police vehicles can still match after repeated sightings.
-- Distance is estimated from signal strength, so it's rough.
-- Beeps use the notification volume.
+### Notes
+- Routing and address search need internet; tiles are cached by osmdroid as before.
+- ETA and remaining distance are estimated from the route total scaled by how close you are.

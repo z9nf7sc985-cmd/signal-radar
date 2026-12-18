@@ -17,6 +17,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -156,6 +157,20 @@ fun SignalLabelDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                if (signal.estLat != null && signal.estLon != null) {
+                    Button(onClick = {
+                        viewModel.updatePlatePhoto(signal.id, plateText.trim().ifEmpty { null }, photoPath)
+                        com.meidaswell.signalradar.nav.NavRequests.request(
+                            com.meidaswell.signalradar.nav.NavTarget(
+                                signal.estLat, signal.estLon,
+                                signal.label ?: signal.name ?: signal.address,
+                                signal.id
+                            )
+                        )
+                        onDismiss()
+                    }) { Text("Get Directions") }
+                }
+
                 Text("Quick Tag Preset", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
                 Row(
                     modifier = Modifier
