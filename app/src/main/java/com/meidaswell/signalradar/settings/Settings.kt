@@ -81,6 +81,9 @@ class Settings private constructor(context: Context) {
     private val _policeAutoTag = MutableStateFlow(prefs.getBoolean("police_auto_tag", true))
     val policeAutoTag: StateFlow<Boolean> = _policeAutoTag.asStateFlow()
 
+    private val _policeTravelFilter = MutableStateFlow(prefs.getBoolean("police_travel_filter", true))
+    val policeTravelFilter: StateFlow<Boolean> = _policeTravelFilter.asStateFlow()
+
     private val _correlationMinCoSightings = MutableStateFlow(prefs.getInt("correlation_min_co_sightings", 4).coerceIn(4, 10))
     val correlationMinCoSightings: StateFlow<Int> = _correlationMinCoSightings.asStateFlow()
 
@@ -99,6 +102,7 @@ class Settings private constructor(context: Context) {
         val c = v.coerceIn(1, 5); _policeMinSightings.value = c
         prefs.edit().putInt("police_min_sightings", c).apply()
     }
+    fun setPoliceTravelFilter(v: Boolean) { _policeTravelFilter.value = v; prefs.edit().putBoolean("police_travel_filter", v).apply() }
     fun setPoliceAutoTag(v: Boolean) { _policeAutoTag.value = v; prefs.edit().putBoolean("police_auto_tag", v).apply() }
 
     fun setScanIntervalSec(value: Int) {

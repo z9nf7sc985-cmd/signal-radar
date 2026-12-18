@@ -589,7 +589,12 @@ class ScanService : LifecycleService() {
                 )
             )
             val trend = rssiTrend(id, liveSig.rssi, now)
-            if (shouldBeepFor(s, trend, now)) beepCandidates.add(detections.last())
+            val travel = travelAdjustment(s, a.confidence, trend)
+            detections[detections.size - 1] = detections.last().copy(
+                confidence = travel.confidence,
+                motionTag = travel.relation.tag
+            )
+            if (!travel.suppressBeep && shouldBeepFor(s, trend, now)) beepCandidates.add(detections.last())
             if (settings.policeAutoTag.value && id !in autoTaggedIds &&
                 s.label.isNullOrBlank() && !s.manualCategory && s.tagGroup == null
             ) {
@@ -635,6 +640,31 @@ class ScanService : LifecycleService() {
         } else {
             beeper.stop()
         }
+    }
+
+    /** Direction-of-Travel Filtering: relative bearing vs driving heading plus RSSI trend. */
+    private fun travelAdjustment(
+        s: com.meidaswell.signalradar.data.SignalEntity,
+        baseConfidence: Int,
+        trend: Float
+    ): com.meidaswell.signalradar.classify.TravelAdjustment {
+        val td = com.meidaswell.signalradar.classify.TravelDirection
+        val loc = com.meidaswell.signalradar.scan.LocationTracker.location.value
+        val speed = com.meidaswell.signalradar.scan.LocationTracker.speed.value
+        val lat = s.estLat
+        val lon = s.estLon
+        var rel: Float? = null
+        if (loc != null && lat != null && lon != null) {
+            val bearingTo = com.meidaswell.signalradar.util.Geo.bearing(loc.latitude, loc.longitude, lat, lon)
+            val heading = if (loc.hasBearing() && speed > 1f) loc.bearing
+                else com.meidaswell.signalradar.scan.LocationTracker.bearing.value
+            var d = bearingTo - heading
+            while (d > 180f) d -= 360f
+            while (d < -180f) d += 360f
+            rel = d
+        }
+        val relation = td.classify(settings.policeTravelFilter.value, speed, rel, trend)
+        return td.adjust(baseConfidence, relation)
     }
 
     private fun startMaintenanceLoop() {

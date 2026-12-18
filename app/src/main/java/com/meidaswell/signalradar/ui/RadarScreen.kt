@@ -656,7 +656,8 @@ private fun PoliceHudCard(
             } else {
                 val ft = (closest.distanceM * 3.28084).roundToInt()
                 Text(
-                    "POLICE DETECTED · ~${closest.distanceM.roundToInt()} m (~${ft} ft) · ${closest.confidence}%",
+                    "POLICE DETECTED · ~${closest.distanceM.roundToInt()} m (~${ft} ft) · ${closest.confidence}%" +
+                        (closest.motionTag?.let { " · $it" } ?: ""),
                     color = Color.White,
                     fontWeight = FontWeight.Bold,
                     style = MaterialTheme.typography.titleMedium

@@ -26,7 +26,9 @@ data class PoliceDetection(
     val reason: String,
     val confidence: Int,
     val distanceM: Double,
-    val rssi: Int
+    val rssi: Int,
+    /** Direction-of-travel tag: CLOSING / CROSS-STREET / PASSING, or null when filtering is inactive. */
+    val motionTag: String? = null
 )
 
 object LiveState {

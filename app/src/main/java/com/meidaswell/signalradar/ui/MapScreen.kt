@@ -497,7 +497,7 @@ fun MapScreen(viewModel: MainViewModel) {
         if (policeMode && navDest == null) {
             val p = policeDetections.firstOrNull()
             Text(
-                text = if (p == null) "POLICE MODE · CLEAR" else "POLICE DETECTED · " + OsrmRouter.formatMiles(p.distanceM) + " · " + p.confidence + "%",
+                text = if (p == null) "POLICE MODE · CLEAR" else "POLICE DETECTED · " + OsrmRouter.formatMiles(p.distanceM) + " · " + p.confidence + "%" + (p.motionTag?.let { " · " + it } ?: ""),
                 color = Color.White,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier
@@ -617,7 +617,7 @@ fun MapScreen(viewModel: MainViewModel) {
             if (policeMode) {
                 val p = policeDetections.firstOrNull()
                 Text(
-                    text = if (p == null) "POLICE MODE · CLEAR" else "POLICE DETECTED · " + OsrmRouter.formatMiles(p.distanceM),
+                    text = if (p == null) "POLICE MODE · CLEAR" else "POLICE DETECTED · " + OsrmRouter.formatMiles(p.distanceM) + (p.motionTag?.let { " · " + it } ?: ""),
                     color = Color.White,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier

@@ -56,6 +56,7 @@ fun SettingsScreen(
     val policeThreshold by settings.policeConfidenceThreshold.collectAsStateWithLifecycle()
     val policeMinSightings by settings.policeMinSightings.collectAsStateWithLifecycle()
     val policeAutoTag by settings.policeAutoTag.collectAsStateWithLifecycle()
+    val policeTravelFilter by settings.policeTravelFilter.collectAsStateWithLifecycle()
     val corrMin by settings.correlationMinCoSightings.collectAsStateWithLifecycle()
 
     Column(
@@ -87,6 +88,12 @@ fun SettingsScreen(
             subtitle = "Marks confirmed police signals as Police Vehicle and turns on alerts. Never changes signals you labeled or categorized yourself.",
             checked = policeAutoTag,
             onCheckedChange = { settings.setPoliceAutoTag(it) }
+        )
+        SettingToggleRow(
+            title = "Direction-of-Travel Filtering",
+            subtitle = "While driving (~3 mph or faster), police signals ahead on your path or getting stronger count as CLOSING (+5%). Cross-street signals to the side get -12% and PASSING signals behind get -18%, and their approach beeps are silenced so cross traffic doesn't false-alarm.",
+            checked = policeTravelFilter,
+            onCheckedChange = { settings.setPoliceTravelFilter(it) }
         )
         SettingSlider(
             title = "Confidence threshold",
