@@ -80,6 +80,9 @@ interface SignalDao {
     @Query("UPDATE signals SET linkedParentId = :parentId, linkConfidence = :confidence WHERE id = :id")
     suspend fun setLink(id: String, parentId: String?, confidence: Int)
 
+    @Query("UPDATE signals SET licensePlate = :plate, photoPath = :photoPath WHERE id = :id")
+    suspend fun updatePlatePhoto(id: String, plate: String?, photoPath: String?)
+
     @Query("SELECT COUNT(*) FROM signals")
     suspend fun count(): Int
 

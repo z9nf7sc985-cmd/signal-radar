@@ -16,6 +16,11 @@ Separate from Emergency-Only Mode, and off until you turn it on. A **Police Mode
 - Signals tagged Personal and Building / Facility networks are never linked.
 - Links are saved in the database.
 
+### New: License Plate + Vehicle Photo
+- The tag dialog has a **License Plate** field and **Take Photo**, **Choose Photo** and **Remove Photo** buttons, with a thumbnail preview of the saved photo.
+- Signals list cards show a "PLATE: 8ABC123" badge and a small photo thumbnail.
+- Photos are stored privately in the app's own storage. License plates are included in the CSV export.
+
 ### Caveats
 - Detection relies on names, hardware addresses and Bluetooth details that police equipment broadcasts. It can't detect every police vehicle, and fleet routers used by non-police vehicles can still match after repeated sightings.
 - Distance is estimated from signal strength, so it's rough.

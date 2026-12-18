@@ -2,11 +2,11 @@
   "formatVersion": 1,
   "database": {
     "version": 3,
-    "identityHash": "d213abe13a40df0a84cd34efafc396de",
+    "identityHash": "65b497bc8b7fd433826c14b0e16a6879",
     "entities": [
       {
         "tableName": "signals",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `type` TEXT NOT NULL, `address` TEXT NOT NULL, `name` TEXT, `manufacturer` TEXT, `randomized` INTEGER NOT NULL, `firstSeen` INTEGER NOT NULL, `lastSeen` INTEGER NOT NULL, `lastRssi` INTEGER NOT NULL, `maxRssi` INTEGER NOT NULL, `seenCount` INTEGER NOT NULL, `estLat` REAL, `estLon` REAL, `weightSum` REAL NOT NULL, `label` TEXT, `color` INTEGER NOT NULL, `notes` TEXT, `alert` INTEGER NOT NULL, `lastAlertAt` INTEGER NOT NULL, `category` TEXT NOT NULL, `categoryReason` TEXT, `manualCategory` INTEGER NOT NULL, `emergencySubtag` TEXT, `tagGroup` TEXT, `linkedParentId` TEXT, `linkConfidence` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `type` TEXT NOT NULL, `address` TEXT NOT NULL, `name` TEXT, `manufacturer` TEXT, `randomized` INTEGER NOT NULL, `firstSeen` INTEGER NOT NULL, `lastSeen` INTEGER NOT NULL, `lastRssi` INTEGER NOT NULL, `maxRssi` INTEGER NOT NULL, `seenCount` INTEGER NOT NULL, `estLat` REAL, `estLon` REAL, `weightSum` REAL NOT NULL, `label` TEXT, `color` INTEGER NOT NULL, `notes` TEXT, `alert` INTEGER NOT NULL, `lastAlertAt` INTEGER NOT NULL, `category` TEXT NOT NULL, `categoryReason` TEXT, `manualCategory` INTEGER NOT NULL, `emergencySubtag` TEXT, `tagGroup` TEXT, `linkedParentId` TEXT, `linkConfidence` INTEGER NOT NULL, `licensePlate` TEXT, `photoPath` TEXT, PRIMARY KEY(`id`))",
         "fields": [
           {
             "fieldPath": "id",
@@ -163,6 +163,18 @@
             "columnName": "linkConfidence",
             "affinity": "INTEGER",
             "notNull": true
+          },
+          {
+            "fieldPath": "licensePlate",
+            "columnName": "licensePlate",
+            "affinity": "TEXT",
+            "notNull": false
+          },
+          {
+            "fieldPath": "photoPath",
+            "columnName": "photoPath",
+            "affinity": "TEXT",
+            "notNull": false
           }
         ],
         "primaryKey": {
@@ -244,7 +256,7 @@
     "views": [],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'd213abe13a40df0a84cd34efafc396de')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '65b497bc8b7fd433826c14b0e16a6879')"
     ]
   }
 }

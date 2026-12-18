@@ -34,6 +34,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.meidaswell.signalradar.classify.DeviceCategory
@@ -102,6 +105,42 @@ fun SignalLabelDialog(
     var emergencySubtag by remember(signal.id) { mutableStateOf(signal.emergencySubtag) }
     var tagGroup by remember(signal.id) { mutableStateOf(signal.tagGroup) }
     var sightingsCount by remember(signal.id) { mutableStateOf<Int?>(null) }
+    var plateText by remember(signal.id) { mutableStateOf(signal.licensePlate.orEmpty()) }
+    var photoPath by remember(signal.id) { mutableStateOf(signal.photoPath) }
+    var photoVersion by remember(signal.id) { mutableStateOf(0) }
+    var pendingCapture by remember(signal.id) { mutableStateOf<java.io.File?>(null) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+
+    val takePicture = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.TakePicture()
+    ) { ok ->
+        val f = pendingCapture
+        if (ok && f != null) {
+            val saved = com.meidaswell.signalradar.util.PhotoStore.saveFromFile(context, f, signal.id)
+            if (saved != null) { photoPath = saved; photoVersion++ }
+        }
+        try { f?.delete() } catch (_: Exception) {}
+    }
+    val pickPhoto = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.GetContent()
+    ) { uri ->
+        if (uri != null) {
+            val saved = com.meidaswell.signalradar.util.PhotoStore.saveFrom(context, uri, signal.id)
+            if (saved != null) { photoPath = saved; photoVersion++ }
+        }
+    }
+    fun launchCamera() {
+        try {
+            val (f, uri) = com.meidaswell.signalradar.util.PhotoStore.cameraTempUri(context, signal.id)
+            pendingCapture = f
+            takePicture.launch(uri)
+        } catch (e: Exception) {
+            android.widget.Toast.makeText(context, "Camera unavailable: ${e.message}", android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+    val cameraPermission = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) { granted -> if (granted) launchCamera() else pickPhoto.launch("image/*") }
 
     LaunchedEffect(signal.id) {
         sightingsCount = viewModel.sightingCount(signal.id)
@@ -205,6 +244,49 @@ fun SignalLabelDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
 
+                OutlinedTextField(
+                    value = plateText,
+                    onValueChange = { plateText = it.uppercase(Locale.US).take(12) },
+                    label = { Text("License Plate (optional)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Text("Vehicle Photo", style = MaterialTheme.typography.labelLarge)
+                val thumb = remember(photoPath, photoVersion) {
+                    com.meidaswell.signalradar.util.PhotoStore.loadThumbnail(photoPath, 512)
+                }
+                if (thumb != null) {
+                    androidx.compose.foundation.Image(
+                        bitmap = thumb.asImageBitmap(),
+                        contentDescription = "Vehicle photo",
+                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(160.dp)
+                            .clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    TextButton(onClick = {
+                        val granted = androidx.core.content.ContextCompat.checkSelfPermission(
+                            context, android.Manifest.permission.CAMERA
+                        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                        if (granted) launchCamera() else cameraPermission.launch(android.Manifest.permission.CAMERA)
+                    }) { Text(if (photoPath == null) "Take Photo" else "Retake") }
+                    TextButton(onClick = { pickPhoto.launch("image/*") }) { Text("Choose Photo") }
+                    if (photoPath != null) {
+                        TextButton(onClick = {
+                            com.meidaswell.signalradar.util.PhotoStore.delete(photoPath)
+                            photoPath = null
+                            photoVersion++
+                        }) { Text("Remove Photo") }
+                    }
+                }
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -272,6 +354,7 @@ fun SignalLabelDialog(
         },
         confirmButton = {
             TextButton(onClick = {
+                viewModel.updatePlatePhoto(signal.id, plateText.trim().ifEmpty { null }, photoPath)
                 onSave(
                     labelText.trim().ifEmpty { null },
                     selectedColor,

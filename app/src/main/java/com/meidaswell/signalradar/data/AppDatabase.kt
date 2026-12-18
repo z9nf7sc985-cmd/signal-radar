@@ -31,6 +31,8 @@ abstract class AppDatabase : RoomDatabase() {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE signals ADD COLUMN linkedParentId TEXT")
                 db.execSQL("ALTER TABLE signals ADD COLUMN linkConfidence INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE signals ADD COLUMN licensePlate TEXT")
+                db.execSQL("ALTER TABLE signals ADD COLUMN photoPath TEXT")
             }
         }
 

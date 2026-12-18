@@ -23,7 +23,7 @@ object CsvExporter {
         val signalsCsv = buildString {
             appendLine(
                 "id,type,address,name,manufacturer,randomized,firstSeen,lastSeen,lastRssi,maxRssi," +
-                    "seenCount,estLat,estLon,label,color,notes,alert,lastAlertAt,category,categoryReason,manualCategory,emergencySubtag,tagGroup"
+                    "seenCount,estLat,estLon,label,color,notes,alert,lastAlertAt,category,categoryReason,manualCategory,emergencySubtag,tagGroup,linkedParentId,linkConfidence,licensePlate,photoPath"
             )
             for (s in signals) {
                 appendLine(
@@ -50,7 +50,11 @@ object CsvExporter {
                         s.categoryReason.orEmpty(),
                         s.manualCategory.toString(),
                         s.emergencySubtag.orEmpty(),
-                        s.tagGroup.orEmpty()
+                        s.tagGroup.orEmpty(),
+                        s.linkedParentId.orEmpty(),
+                        s.linkConfidence.toString(),
+                        s.licensePlate.orEmpty(),
+                        s.photoPath.orEmpty()
                     ).joinToString(",") { escape(it) }
                 )
             }

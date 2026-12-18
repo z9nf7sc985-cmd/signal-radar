@@ -80,6 +80,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun updatePlatePhoto(id: String, plate: String?, photoPath: String?) {
+        viewModelScope.launch { repository.signalDao.updatePlatePhoto(id, plate, photoPath) }
+    }
+
     suspend fun sightingCount(id: String): Int = repository.sightingDao.countForSignal(id)
 
     fun clearUnlabeled() {
