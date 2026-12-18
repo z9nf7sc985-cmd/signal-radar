@@ -97,6 +97,7 @@ class ScanService : LifecycleService() {
             startBleLoop()
             startWifiLoop()
             startMaintenanceLoop()
+            startPoliceLoop()
             serviceScope.launch {
                 try {
                     repository.cleanupSightings(settings.keepDays.value)
@@ -492,6 +493,150 @@ class ScanService : LifecycleService() {
 
     // -------------------- Maintenance --------------------
 
+    private val beeper = com.meidaswell.signalradar.alert.ProximityBeeper()
+    private val autoTaggedIds = mutableSetOf<String>()
+    private val correlator = com.meidaswell.signalradar.classify.SignalCorrelator()
+    private val policeRssiHistory = HashMap<String, ArrayDeque<Pair<Long, Int>>>()
+
+    private val policeDistHistory = HashMap<String, ArrayDeque<Pair<Long, Float>>>()
+
+    /** Smoothed RSSI trend: avg of latest ~3 samples minus avg of earliest ~3 samples in the last 15 s. Positive = getting stronger. */
+    private fun rssiTrend(id: String, rssi: Int, now: Long): Float {
+        val q = policeRssiHistory.getOrPut(id) { ArrayDeque() }
+        q.addLast(now to rssi)
+        while (q.isNotEmpty() && now - q.first().first > 15_000L) q.removeFirst()
+        if (q.size < 4) return 0f
+        val list = q.toList()
+        val k = minOf(3, list.size / 2)
+        val early = list.take(k).map { it.second }.average()
+        val late = list.takeLast(k).map { it.second }.average()
+        return (late - early).toFloat()
+    }
+
+    /** true if GPS distance to the signal's estimated position is closing over recent samples. */
+    private fun gpsClosing(id: String, d: Float, now: Long): Boolean {
+        val q = policeDistHistory.getOrPut(id) { ArrayDeque() }
+        q.addLast(now to d)
+        while (q.isNotEmpty() && now - q.first().first > 15_000L) q.removeFirst()
+        if (q.size < 2) return false
+        return d < q.first().second - 5f
+    }
+
+    /**
+     * Beep only when converging:
+     *  1) user moving (>= ~3 mph) AND signal ahead (within ±65°) AND GPS distance closing, OR
+     *  2) signal actively approaching: smoothed RSSI up by >= 5 dBm over the last ~15 s.
+     * Both stationary with flat/weakening RSSI, or moving apart / already passed: silent.
+     */
+    private fun shouldBeepFor(
+        s: com.meidaswell.signalradar.data.SignalEntity,
+        trend: Float,
+        now: Long
+    ): Boolean {
+        val approaching = trend >= 5f
+        val loc = com.meidaswell.signalradar.scan.LocationTracker.location.value
+        val speed = com.meidaswell.signalradar.scan.LocationTracker.speed.value
+        val moving = speed >= 1.34f // ~3 mph
+        val lat = s.estLat
+        val lon = s.estLon
+        if (loc != null && moving && lat != null && lon != null) {
+            val d = com.meidaswell.signalradar.util.Geo.distance(loc.latitude, loc.longitude, lat, lon)
+            val bearingTo = com.meidaswell.signalradar.util.Geo.bearing(loc.latitude, loc.longitude, lat, lon)
+            val delta = com.meidaswell.signalradar.util.Geo.angularDifference(bearingTo, com.meidaswell.signalradar.scan.LocationTracker.bearing.value)
+            val closing = gpsClosing(s.id, d, now)
+            if (delta <= 65f && closing && trend >= -2f) return true
+            if (d < 20f && delta <= 90f && trend >= 3f) return true
+        }
+        return approaching
+    }
+
+    private fun startPoliceLoop() {
+        serviceScope.launch {
+            while (isActive) {
+                delay(250)
+                try {
+                    runPoliceDetection()
+                } catch (e: Exception) {
+                    Log.w(TAG, "Police detection cycle failed", e)
+                }
+            }
+        }
+    }
+
+    private suspend fun runPoliceDetection() {
+        if (!settings.policeMode.value) {
+            beeper.stop()
+            if (LiveState.policeDetections.value.isNotEmpty()) LiveState.setPoliceDetections(emptyList())
+            return
+        }
+        val threshold = settings.policeConfidenceThreshold.value
+        val minSightings = settings.policeMinSightings.value
+        val now = System.currentTimeMillis()
+        val liveNow = LiveState.signals.value.filterValues { now - it.lastSeen <= 12_000L }
+        val detections = mutableListOf<com.meidaswell.signalradar.scan.PoliceDetection>()
+        val beepCandidates = mutableListOf<com.meidaswell.signalradar.scan.PoliceDetection>()
+        for ((id, liveSig) in liveNow) {
+            val s = repository.signalDao.getById(id) ?: continue
+            val a = com.meidaswell.signalradar.classify.PoliceDetectionEngine.isConfirmed(s, threshold, minSightings) ?: continue
+            detections.add(
+                com.meidaswell.signalradar.scan.PoliceDetection(
+                    signalId = id,
+                    label = s.label ?: s.name ?: s.address,
+                    reason = a.reason,
+                    confidence = a.confidence,
+                    distanceM = com.meidaswell.signalradar.util.Geo.rssiToDistance(liveSig.rssi, s.type),
+                    rssi = liveSig.rssi
+                )
+            )
+            val trend = rssiTrend(id, liveSig.rssi, now)
+            if (shouldBeepFor(s, trend, now)) beepCandidates.add(detections.last())
+            if (settings.policeAutoTag.value && id !in autoTaggedIds &&
+                s.label.isNullOrBlank() && !s.manualCategory && s.tagGroup == null
+            ) {
+                autoTaggedIds.add(id)
+                val subtag = if (a.tier == com.meidaswell.signalradar.classify.PoliceMatchTier.SCANNER_RADIO) "Scanner / Radio" else "Police"
+                val prefix = if (subtag == "Police") "Police Vehicle" else "Police Scanner / Radio"
+                val src = a.sourceLabel?.let { " ($it)" } ?: ""
+                val note = "Auto-tagged by Police Detection Mode: ${a.reason}, ${a.confidence}% confidence"
+                val notes = if (s.notes.isNullOrBlank()) note else s.notes + "\n" + note
+                repository.signalDao.autoTagPolice(id, prefix + src, subtag, notes)
+            }
+        }
+        if (detections.isNotEmpty()) {
+            try {
+                val liveAll = LiveState.signals.value
+                    .filterValues { now - it.lastSeen <= 12_000L }
+                    .mapValues { com.meidaswell.signalradar.classify.SignalCorrelator.Pair2(it.value.rssi, it.value.lastSeen) }
+                val ents = HashMap<String, com.meidaswell.signalradar.data.SignalEntity>()
+                for (id in liveAll.keys) repository.signalDao.getById(id)?.let { ents[id] = it }
+                val policeRssi = detections.associate { it.signalId to it.rssi }
+                val loc = com.meidaswell.signalradar.scan.LocationTracker.location.value
+                val updates = correlator.observe(
+                    policeRssi, liveAll, ents, loc?.latitude, loc?.longitude, now,
+                    settings.correlationMinCoSightings.value
+                )
+                for ((child, parent, conf) in updates) {
+                    val ch = ents[child] ?: continue
+                    if (conf >= 60 && conf >= ch.linkConfidence) {
+                        repository.signalDao.setLink(child, parent, conf)
+                    } else if (ch.linkedParentId == null && conf > ch.linkConfidence) {
+                        repository.signalDao.setLink(child, null, conf)
+                    }
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "Correlation failed", e)
+            }
+        }
+        val sorted = detections.sortedBy { it.distanceM }
+        LiveState.setPoliceDetections(sorted)
+        val closest = beepCandidates.minByOrNull { it.distanceM }
+        if (settings.policeBeepAudio.value && closest != null) {
+            beeper.update(closest.distanceM, closest.rssi, now)
+        } else {
+            beeper.stop()
+        }
+    }
+
     private fun startMaintenanceLoop() {
         serviceScope.launch {
             while (isActive) {
@@ -520,6 +665,7 @@ class ScanService : LifecycleService() {
     // -------------------- Lifecycle / helpers --------------------
 
     private fun stopEverything() {
+        beeper.release()
         scanningStarted = false
         LiveState.setScanning(false)
         LiveState.clear()
@@ -554,6 +700,7 @@ class ScanService : LifecycleService() {
     }
 
     override fun onDestroy() {
+        beeper.release()
         stopEverything()
         serviceScope.cancel()
         super.onDestroy()

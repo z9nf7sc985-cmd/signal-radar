@@ -31,7 +31,10 @@ data class SignalEntity(
     val categoryReason: String? = null,
     val manualCategory: Boolean = false,
     val emergencySubtag: String? = null,
-    val tagGroup: String? = null // "EMERGENCY", "PERSONAL", "OTHER", or null
+    val tagGroup: String? = null, // "EMERGENCY", "PERSONAL", "OTHER", or null
+    // v1.3.0 co-movement correlation
+    val linkedParentId: String? = null,
+    val linkConfidence: Int = 0
 ) {
     val isMarked: Boolean
         get() = !label.isNullOrBlank() || alert || tagGroup != null || manualCategory

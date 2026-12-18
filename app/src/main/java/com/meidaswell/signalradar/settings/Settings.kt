@@ -65,6 +65,42 @@ class Settings private constructor(context: Context) {
         get() = prefs.getInt("last_classifier_version", 0)
         set(value) { prefs.edit().putInt("last_classifier_version", value).apply() }
 
+    // Police Detection Mode (separate from Emergency-Only Mode)
+    private val _policeMode = MutableStateFlow(prefs.getBoolean("police_mode", false))
+    val policeMode: StateFlow<Boolean> = _policeMode.asStateFlow()
+
+    private val _policeBeepAudio = MutableStateFlow(prefs.getBoolean("police_beep_audio", true))
+    val policeBeepAudio: StateFlow<Boolean> = _policeBeepAudio.asStateFlow()
+
+    private val _policeConfidenceThreshold = MutableStateFlow(prefs.getInt("police_confidence_threshold", 80).coerceIn(60, 95))
+    val policeConfidenceThreshold: StateFlow<Int> = _policeConfidenceThreshold.asStateFlow()
+
+    private val _policeMinSightings = MutableStateFlow(prefs.getInt("police_min_sightings", 2).coerceIn(1, 5))
+    val policeMinSightings: StateFlow<Int> = _policeMinSightings.asStateFlow()
+
+    private val _policeAutoTag = MutableStateFlow(prefs.getBoolean("police_auto_tag", true))
+    val policeAutoTag: StateFlow<Boolean> = _policeAutoTag.asStateFlow()
+
+    private val _correlationMinCoSightings = MutableStateFlow(prefs.getInt("correlation_min_co_sightings", 4).coerceIn(4, 10))
+    val correlationMinCoSightings: StateFlow<Int> = _correlationMinCoSightings.asStateFlow()
+
+    fun setCorrelationMinCoSightings(v: Int) {
+        val c = v.coerceIn(4, 10); _correlationMinCoSightings.value = c
+        prefs.edit().putInt("correlation_min_co_sightings", c).apply()
+    }
+
+    fun setPoliceMode(v: Boolean) { _policeMode.value = v; prefs.edit().putBoolean("police_mode", v).apply() }
+    fun setPoliceBeepAudio(v: Boolean) { _policeBeepAudio.value = v; prefs.edit().putBoolean("police_beep_audio", v).apply() }
+    fun setPoliceConfidenceThreshold(v: Int) {
+        val c = v.coerceIn(60, 95); _policeConfidenceThreshold.value = c
+        prefs.edit().putInt("police_confidence_threshold", c).apply()
+    }
+    fun setPoliceMinSightings(v: Int) {
+        val c = v.coerceIn(1, 5); _policeMinSightings.value = c
+        prefs.edit().putInt("police_min_sightings", c).apply()
+    }
+    fun setPoliceAutoTag(v: Boolean) { _policeAutoTag.value = v; prefs.edit().putBoolean("police_auto_tag", v).apply() }
+
     fun setScanIntervalSec(value: Int) {
         val v = value.coerceIn(30, 300)
         _scanIntervalSec.value = v

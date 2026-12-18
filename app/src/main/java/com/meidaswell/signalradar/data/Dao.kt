@@ -71,6 +71,15 @@ interface SignalDao {
     @Query("UPDATE signals SET category = :category, categoryReason = :reason, color = :color WHERE id = :id")
     suspend fun updateAutoCategory(id: String, category: String, reason: String?, color: Int)
 
+    @Query(
+        "UPDATE signals SET label = :label, tagGroup = 'EMERGENCY', category = 'EMERGENCY_FLEET', " +
+            "emergencySubtag = :subtag, alert = 1, notes = :notes WHERE id = :id"
+    )
+    suspend fun autoTagPolice(id: String, label: String, subtag: String, notes: String)
+
+    @Query("UPDATE signals SET linkedParentId = :parentId, linkConfidence = :confidence WHERE id = :id")
+    suspend fun setLink(id: String, parentId: String?, confidence: Int)
+
     @Query("SELECT COUNT(*) FROM signals")
     suspend fun count(): Int
 

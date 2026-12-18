@@ -369,7 +369,8 @@ fun SignalsScreen(
                         live = liveHit,
                         distanceM = distM,
                         now = tick,
-                        onClick = { selected = signal }
+                        onClick = { selected = signal },
+                        allSignals = allSignals
                     )
                 }
             }
@@ -406,7 +407,8 @@ private fun SignalCard(
     live: LiveSignal?,
     distanceM: Double,
     now: Long,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    allSignals: List<SignalEntity> = emptyList()
 ) {
     val category = DeviceCategory.fromCode(signal.category)
     val isEmergency = signal.isEmergency
@@ -469,6 +471,28 @@ private fun SignalCard(
                             RoundedCornerShape(4.dp)
                         )
                         .padding(horizontal = 6.dp, vertical = 2.dp)
+                )
+            }
+
+            val parentId = signal.linkedParentId
+            if (parentId != null && signal.linkConfidence >= 60) {
+                val parent = allSignals.firstOrNull { it.id == parentId }
+                val pname = parent?.label ?: parent?.name ?: parentId
+                Text(
+                    text = "Linked to $pname · ${signal.linkConfidence}%",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color(0xFF82B1FF),
+                    modifier = Modifier
+                        .background(Color(0xFF2962FF).copy(alpha = 0.2f), RoundedCornerShape(4.dp))
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                )
+            }
+            val linkedCount = allSignals.count { it.linkedParentId == signal.id && it.linkConfidence >= 60 }
+            if (linkedCount > 0) {
+                Text(
+                    text = "$linkedCount linked signal" + (if (linkedCount == 1) "" else "s"),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color(0xFF82B1FF)
                 )
             }
 

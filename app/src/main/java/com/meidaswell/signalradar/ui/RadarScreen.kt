@@ -88,6 +88,9 @@ fun RadarScreen(viewModel: MainViewModel) {
     val showPersonal by settings.radarShowPersonal.collectAsStateWithLifecycle()
     val showOther by settings.radarShowOther.collectAsStateWithLifecycle()
     val transport by settings.radarTransport.collectAsStateWithLifecycle()
+    val policeMode by settings.policeMode.collectAsStateWithLifecycle()
+    val policeBeep by settings.policeBeepAudio.collectAsStateWithLifecycle()
+    val policeDetections by com.meidaswell.signalradar.scan.LiveState.policeDetections.collectAsStateWithLifecycle()
 
     var rangeM by remember { mutableStateOf(100) }
     var selectedSignal by remember { mutableStateOf<SignalEntity?>(null) }
@@ -174,6 +177,15 @@ fun RadarScreen(viewModel: MainViewModel) {
             .padding(horizontal = 10.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
+        if (policeMode) {
+            PoliceHudCard(
+                detections = policeDetections,
+                beepOn = policeBeep,
+                onToggleBeep = { settings.setPoliceBeepAudio(!policeBeep) },
+                pulse = pulse
+            )
+        }
+
         // Row 1: Range chips + Emergency-Only toggle
         Row(
             modifier = Modifier
@@ -195,6 +207,15 @@ fun RadarScreen(viewModel: MainViewModel) {
                 label = { Text("Emergency Only") },
                 colors = FilterChipDefaults.filterChipColors(
                     selectedContainerColor = Color(0xFFFF1744).copy(alpha = 0.4f),
+                    selectedLabelColor = Color.White
+                )
+            )
+            FilterChip(
+                selected = policeMode,
+                onClick = { settings.setPoliceMode(!policeMode) },
+                label = { Text(if (policeMode) "Police Mode ON" else "Police Mode") },
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = Color(0xFF2962FF).copy(alpha = 0.55f),
                     selectedLabelColor = Color.White
                 )
             )
@@ -318,7 +339,9 @@ fun RadarScreen(viewModel: MainViewModel) {
                     )
                     val alpha = (0.42f * (1f - i / 11f)).coerceAtLeast(0.03f)
                     drawLine(
-                        color = Color(0xFF00E5FF).copy(alpha = alpha),
+                        color = (if (policeMode) {
+                            if (policeDetections.isNotEmpty()) Color(0xFFFF1744) else Color(0xFF2979FF)
+                        } else Color(0xFF00E5FF)).copy(alpha = (alpha * if (policeMode) 1.6f else 1f).coerceAtMost(0.85f)),
                         start = center,
                         end = end,
                         strokeWidth = (2.5f - i * 0.18f).coerceAtLeast(1f).dp.toPx()
@@ -473,6 +496,39 @@ fun RadarScreen(viewModel: MainViewModel) {
                     }
                 }
 
+                if (policeMode) {
+                    val posById = plottedHitTargets.associateBy { it.signal.id }
+                    val policeIds = policeDetections.map { it.signalId }.toSet()
+                    for (pt in plottedHitTargets) {
+                        val parentId = pt.signal.linkedParentId
+                        if (parentId != null && pt.signal.linkConfidence >= 60 && parentId in policeIds) {
+                            val parent = posById[parentId] ?: continue
+                            drawLine(
+                                color = Color(0xFF448AFF).copy(alpha = 0.75f),
+                                start = parent.position,
+                                end = pt.position,
+                                strokeWidth = 1.5.dp.toPx(),
+                                pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f))
+                            )
+                        }
+                    }
+                    for (pid in policeIds) {
+                        val pt = posById[pid] ?: continue
+                        drawCircle(
+                            color = Color(0xFFFF1744).copy(alpha = 0.35f + 0.5f * pulse),
+                            radius = (16f + pulse * 8f).dp.toPx(),
+                            center = pt.position,
+                            style = Stroke(width = 2.dp.toPx())
+                        )
+                        drawCircle(
+                            color = Color(0xFF2979FF).copy(alpha = 0.85f - 0.5f * pulse),
+                            radius = (22f + pulse * 8f).dp.toPx(),
+                            center = pt.position,
+                            style = Stroke(width = 2.dp.toPx())
+                        )
+                    }
+                }
+
                 // User triangle at center
                 val userPath = Path().apply {
                     moveTo(center.x, center.y - 11.dp.toPx())
@@ -564,6 +620,59 @@ fun RadarScreen(viewModel: MainViewModel) {
                 )
                 selectedSignal = null
             }
+        )
+    }
+}
+
+
+@Composable
+private fun PoliceHudCard(
+    detections: List<com.meidaswell.signalradar.scan.PoliceDetection>,
+    beepOn: Boolean,
+    onToggleBeep: () -> Unit,
+    pulse: Float
+) {
+    val closest = detections.firstOrNull()
+    val bg = if (closest == null) Color(0xFF0D2A5C) else {
+        if (pulse > 0.5f) Color(0xFFB71C1C) else Color(0xFF0D47A1)
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(bg, RoundedCornerShape(12.dp))
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            if (closest == null) {
+                Text(
+                    "POLICE MODE · CLEAR",
+                    color = Color(0xFF82B1FF),
+                    fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.titleMedium
+                )
+                Text("No confirmed police signals live", color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.bodySmall)
+            } else {
+                val ft = (closest.distanceM * 3.28084).roundToInt()
+                Text(
+                    "POLICE DETECTED · ~${closest.distanceM.roundToInt()} m (~${ft} ft) · ${closest.confidence}%",
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.titleMedium
+                )
+                Text(
+                    closest.label + " · " + closest.reason + (if (detections.size > 1) " · +${detections.size - 1} more" else ""),
+                    color = Color.White.copy(alpha = 0.9f),
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1
+                )
+            }
+        }
+        FilterChip(
+            selected = !beepOn,
+            onClick = onToggleBeep,
+            label = { Text(if (beepOn) "Beep on Approach: ON" else "Beep on Approach: OFF") }
         )
     }
 }

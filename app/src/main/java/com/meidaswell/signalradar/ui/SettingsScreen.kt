@@ -51,6 +51,13 @@ fun SettingsScreen(
 
     var confirmClear by remember { mutableStateOf(false) }
 
+    val policeMode by settings.policeMode.collectAsStateWithLifecycle()
+    val policeBeep by settings.policeBeepAudio.collectAsStateWithLifecycle()
+    val policeThreshold by settings.policeConfidenceThreshold.collectAsStateWithLifecycle()
+    val policeMinSightings by settings.policeMinSightings.collectAsStateWithLifecycle()
+    val policeAutoTag by settings.policeAutoTag.collectAsStateWithLifecycle()
+    val corrMin by settings.correlationMinCoSightings.collectAsStateWithLifecycle()
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -58,6 +65,58 @@ fun SettingsScreen(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        Text(
+            "Police Detection Mode",
+            style = MaterialTheme.typography.titleLarge,
+            color = Color(0xFF448AFF)
+        )
+        SettingToggleRow(
+            title = "Police Detection Mode",
+            subtitle = "Radar-detector style driving mode: flags confirmed police vehicle / scanner signals, shows a HUD on the Radar, and beeps faster as they get closer. Separate from Emergency-Only Mode.",
+            checked = policeMode,
+            onCheckedChange = { settings.setPoliceMode(it) }
+        )
+        SettingToggleRow(
+            title = "Beep on Approach",
+            subtitle = "Beeps speed up as the closest confirmed police signal gets closer",
+            checked = policeBeep,
+            onCheckedChange = { settings.setPoliceBeepAudio(it) }
+        )
+        SettingToggleRow(
+            title = "Auto-tag confirmed police vehicles",
+            subtitle = "Marks confirmed police signals as Police Vehicle and turns on alerts. Never changes signals you labeled or categorized yourself.",
+            checked = policeAutoTag,
+            onCheckedChange = { settings.setPoliceAutoTag(it) }
+        )
+        SettingSlider(
+            title = "Confidence threshold",
+            valueText = "$policeThreshold%",
+            value = policeThreshold.toFloat(),
+            range = 60f..95f,
+            onChange = { settings.setPoliceConfidenceThreshold(it.roundToInt()) }
+        )
+        SettingSlider(
+            title = "Require repeated sightings (fleet routers)",
+            valueText = "$policeMinSightings",
+            value = policeMinSightings.toFloat(),
+            range = 1f..5f,
+            onChange = { settings.setPoliceMinSightings(it.roundToInt()) }
+        )
+        SettingSlider(
+            title = "Correlation min co-sightings",
+            valueText = "$corrMin",
+            value = corrMin.toFloat(),
+            range = 4f..10f,
+            onChange = { settings.setCorrelationMinCoSightings(it.roundToInt()) }
+        )
+        Text(
+            "Signal linking needs at least this many consistent co-sightings (within ~12 dBm) with a confirmed police signal before a companion is linked. One overlap never links. Personal tags and Building / Facility networks are never linked.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+
+        HorizontalDivider()
+
         Text(
             "Emergency / Fleet Priority Alerts",
             style = MaterialTheme.typography.titleLarge,

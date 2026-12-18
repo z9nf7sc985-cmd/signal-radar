@@ -20,7 +20,21 @@ data class EmergencyCluster(
     val signalIds: Set<String>
 )
 
+data class PoliceDetection(
+    val signalId: String,
+    val label: String,
+    val reason: String,
+    val confidence: Int,
+    val distanceM: Double,
+    val rssi: Int
+)
+
 object LiveState {
+    private val _policeDetections = MutableStateFlow<List<PoliceDetection>>(emptyList())
+    /** Confirmed live police targets, closest first. */
+    val policeDetections: StateFlow<List<PoliceDetection>> = _policeDetections.asStateFlow()
+
+    fun setPoliceDetections(list: List<PoliceDetection>) { _policeDetections.value = list }
     private const val LIVE_WINDOW_MS = 60_000L
 
     private val _signals = MutableStateFlow<Map<String, LiveSignal>>(emptyMap())
@@ -37,6 +51,7 @@ object LiveState {
         if (!scanning) {
             _signals.value = emptyMap()
             _emergencyCluster.value = null
+            _policeDetections.value = emptyList()
         }
     }
 
@@ -57,6 +72,7 @@ object LiveState {
     fun clear() {
         _signals.value = emptyMap()
         _emergencyCluster.value = null
+        _policeDetections.value = emptyList()
     }
 
     fun setEmergencyCluster(cluster: EmergencyCluster?) {
