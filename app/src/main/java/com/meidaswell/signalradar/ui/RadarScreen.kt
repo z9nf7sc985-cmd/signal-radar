@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalMaterial3Api::class)
+
 package com.meidaswell.signalradar.ui
 
 import android.graphics.Paint
@@ -9,6 +11,9 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,9 +25,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -36,34 +44,56 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
-import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.meidaswell.signalradar.classify.DeviceCategory
 import com.meidaswell.signalradar.data.SignalEntity
-import com.meidaswell.signalradar.scan.LiveSignal
 import com.meidaswell.signalradar.util.Geo
+import com.meidaswell.signalradar.util.formatDistanceShort
+import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
+private data class RadarPlotPoint(
+    val signal: SignalEntity,
+    val position: Offset,
+    val isLive: Boolean,
+    val hasTrueBearing: Boolean,
+    val distanceM: Double,
+    val rssi: Int?
+)
+
 @Composable
 fun RadarScreen(viewModel: MainViewModel) {
-    val labeled by viewModel.labeledSignals.collectAsStateWithLifecycle()
     val allSignals by viewModel.allSignalsRecent.collectAsStateWithLifecycle()
     val live by viewModel.liveSignals.collectAsStateWithLifecycle()
     val location by viewModel.location.collectAsStateWithLifecycle()
     val speed by viewModel.speed.collectAsStateWithLifecycle()
     val heading by viewModel.bearing.collectAsStateWithLifecycle()
 
-    var rangeM by remember { mutableStateOf(500f) }
+    val settings = viewModel.settings
+    val emergencyOnly by settings.emergencyOnlyMode.collectAsStateWithLifecycle()
+    val showAll by settings.radarShowAll.collectAsStateWithLifecycle()
+    val showEmergency by settings.radarShowEmergency.collectAsStateWithLifecycle()
+    val showPersonal by settings.radarShowPersonal.collectAsStateWithLifecycle()
+    val showOther by settings.radarShowOther.collectAsStateWithLifecycle()
+    val transport by settings.radarTransport.collectAsStateWithLifecycle()
+
+    var rangeM by remember { mutableStateOf(100) }
+    var selectedSignal by remember { mutableStateOf<SignalEntity?>(null) }
 
     val view = LocalView.current
-    DisposableEffect(Unit) {
+    DisposableEffect(view) {
         view.keepScreenOn = true
         onDispose { view.keepScreenOn = false }
     }
@@ -73,8 +103,7 @@ fun RadarScreen(viewModel: MainViewModel) {
         initialValue = 0f,
         targetValue = 360f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 3000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
+            animation = tween(durationMillis = 3600, easing = LinearEasing)
         ),
         label = "sweep"
     )
@@ -88,252 +117,453 @@ fun RadarScreen(viewModel: MainViewModel) {
         label = "pulse"
     )
 
-    val signalMap = remember(allSignals) { allSignals.associateBy { it.id } }
-    val liveWithoutLocation = remember(live, signalMap) {
-        live.values.filter { entry ->
-            val signal = signalMap[entry.id]
-            signal == null || signal.estLat == null || signal.estLon == null
-        }.sortedByDescending { it.rssi }
+    val moving = speed > 2f
+    val mph = speed * 2.23694f
+
+    // Filter signals for the Radar canvas
+    val radarSignals = remember(
+        allSignals, live, emergencyOnly, showAll, showEmergency, showPersonal, showOther, transport
+    ) {
+        allSignals.filter { sig ->
+            val isLive = live.containsKey(sig.id)
+            if (transport != "ALL" && sig.type != transport) return@filter false
+
+            if (emergencyOnly) {
+                return@filter sig.isEmergency && (isLive || (sig.estLat != null && sig.estLon != null))
+            }
+
+            if (showAll) {
+                // Show all live signals + any marked/emergency signals with GPS
+                val groupOk = when {
+                    sig.isEmergency -> showEmergency
+                    sig.isPersonal -> showPersonal
+                    else -> showOther
+                }
+                groupOk && (isLive || ((sig.isMarked || sig.isEmergency) && sig.estLat != null && sig.estLon != null))
+            } else {
+                // Marked / Emergency only
+                if (!sig.isMarked && !sig.isEmergency) return@filter false
+                val groupOk = when {
+                    sig.isEmergency -> showEmergency
+                    sig.isPersonal -> showPersonal
+                    else -> showOther
+                }
+                groupOk && (isLive || (sig.estLat != null && sig.estLon != null))
+            }
+        }.sortedByDescending { sig ->
+            // Prioritize emergency & marked signals on top if we cap count
+            (if (sig.isEmergency) 10000 else 0) +
+                (if (sig.isMarked) 1000 else 0) +
+                (live[sig.id]?.rssi ?: sig.lastRssi)
+        }.take(60)
     }
 
-    val moving = speed > 2f
-    val headingDeg = if (moving) heading else 0f
+    val liveNearbyStrip = remember(radarSignals, live, location) {
+        radarSignals
+            .filter { live.containsKey(it.id) }
+            .sortedBy { MainViewModel.estimateDistanceM(it, live[it.id], location) }
+            .take(15)
+    }
+
+    // Track plotted pixel positions for tap-to-tag hit testing
+    val plottedHitTargets = remember { mutableListOf<RadarPlotPoint>() }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(100f to "100 m", 500f to "500 m", 2000f to "2 km").forEach { (range, label) ->
+        // Row 1: Range chips + Emergency-Only toggle
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            listOf(50 to "50m", 100 to "100m", 500 to "500m", 2000 to "2km").forEach { (value, label) ->
                 FilterChip(
-                    selected = rangeM == range,
-                    onClick = { rangeM = range },
+                    selected = rangeM == value,
+                    onClick = { rangeM = value },
                     label = { Text(label) }
+                )
+            }
+            FilterChip(
+                selected = emergencyOnly,
+                onClick = { settings.setEmergencyOnlyMode(!emergencyOnly) },
+                label = { Text("Emergency Only") },
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = Color(0xFFFF1744).copy(alpha = 0.4f),
+                    selectedLabelColor = Color.White
+                )
+            )
+        }
+
+        // Row 2: Show All / Marked Only + group sub-filters + transport
+        if (!emergencyOnly) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                FilterChip(
+                    selected = showAll,
+                    onClick = { settings.setRadarShowAll(true) },
+                    label = { Text("Show All") }
+                )
+                FilterChip(
+                    selected = !showAll,
+                    onClick = { settings.setRadarShowAll(false) },
+                    label = { Text("Marked Only") }
+                )
+                FilterChip(
+                    selected = showEmergency,
+                    onClick = { settings.setRadarShowEmergency(!showEmergency) },
+                    label = { Text("Emergency") },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = Color(0xFFFF1744).copy(alpha = 0.3f)
+                    )
+                )
+                FilterChip(
+                    selected = showPersonal,
+                    onClick = { settings.setRadarShowPersonal(!showPersonal) },
+                    label = { Text("Personal") }
+                )
+                FilterChip(
+                    selected = showOther,
+                    onClick = { settings.setRadarShowOther(!showOther) },
+                    label = { Text("Other") }
+                )
+                FilterChip(
+                    selected = transport != "ALL",
+                    onClick = {
+                        val next = when (transport) {
+                            "ALL" -> "BLE"
+                            "BLE" -> "WIFI"
+                            else -> "ALL"
+                        }
+                        settings.setRadarTransport(next)
+                    },
+                    label = { Text(if (transport == "ALL") "BT+WiFi" else transport) }
                 )
             }
         }
 
+        // Radar Canvas (tappable dots!)
         Box(
             modifier = Modifier
-                .weight(1f)
                 .fillMaxWidth()
+                .weight(1f),
+            contentAlignment = Alignment.Center
         ) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
+            Canvas(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .pointerInput(Unit) {
+                        detectTapGestures { tapOffset ->
+                            val hit = plottedHitTargets.minByOrNull { pt ->
+                                hypot(pt.position.x - tapOffset.x, pt.position.y - tapOffset.y)
+                            }
+                            if (hit != null && hypot(hit.position.x - tapOffset.x, hit.position.y - tapOffset.y) <= 64f) {
+                                selectedSignal = hit.signal
+                            }
+                        }
+                    }
+            ) {
                 val center = Offset(size.width / 2f, size.height / 2f)
-                val radiusPx = (min(size.width, size.height) / 2f - 32.dp.toPx()).coerceAtLeast(20f)
+                val radiusPx = (min(size.width, size.height) / 2f - 28.dp.toPx()).coerceAtLeast(60f)
 
-                val ringFractions = listOf(0.25f, 0.5f, 1f)
+                drawCircle(color = Color(0xFF0A1017), radius = radiusPx, center = center)
+
+                // Range rings
+                val ringFractions = listOf(0.25f, 0.5f, 0.75f, 1f)
                 val ringPaint = Paint().apply {
                     isAntiAlias = true
-                    color = android.graphics.Color.argb(150, 220, 235, 245)
-                    textSize = 11.sp.toPx()
+                    color = android.graphics.Color.argb(185, 142, 160, 181)
+                    textSize = 10.sp.toPx()
+                    textAlign = Paint.Align.LEFT
                 }
-
-                for (fraction in ringFractions) {
-                    val r = radiusPx * fraction
+                ringFractions.forEach { frac ->
+                    val r = radiusPx * frac
                     drawCircle(
-                        color = Color(0xFF1A2A33),
+                        color = Color(0xFF1D3347),
                         radius = r,
                         center = center,
-                        style = Stroke(width = 2f)
+                        style = Stroke(width = 1.dp.toPx())
                     )
-                    val label = "${(rangeM * fraction).roundToInt()} m"
+                    val meters = (rangeM * frac).roundToInt()
+                    val ringLabel = if (meters >= 1000) "${meters / 1000}km" else "${meters}m"
                     drawContext.canvas.nativeCanvas.drawText(
-                        label,
-                        center.x + 6.dp.toPx(),
-                        center.y - r - 4.dp.toPx(),
+                        ringLabel,
+                        center.x + 4.dp.toPx(),
+                        center.y - r + 11.dp.toPx(),
                         ringPaint
                     )
                 }
 
+                // Crosshairs
+                drawLine(Color(0xFF152736), Offset(center.x - radiusPx, center.y), Offset(center.x + radiusPx, center.y), 1.dp.toPx())
+                drawLine(Color(0xFF152736), Offset(center.x, center.y - radiusPx), Offset(center.x, center.y + radiusPx), 1.dp.toPx())
+
                 // Sweep line with fading trail
-                for (i in 0..24) {
-                    val a = sweepAngle - i * 2.5f
-                    val rad = Math.toRadians((a - 90f).toDouble())
+                for (i in 0..10) {
+                    val deg = sweepAngle - i * 3f
+                    val rad = Math.toRadians((deg - 90f).toDouble())
                     val end = Offset(
-                        center.x + cos(rad).toFloat() * radiusPx,
-                        center.y + sin(rad).toFloat() * radiusPx
+                        center.x + (cos(rad) * radiusPx).toFloat(),
+                        center.y + (sin(rad) * radiusPx).toFloat()
                     )
-                    val alpha = (1f - i / 25f) * 0.5f
+                    val alpha = (0.42f * (1f - i / 11f)).coerceAtLeast(0.03f)
                     drawLine(
                         color = Color(0xFF00E5FF).copy(alpha = alpha),
                         start = center,
                         end = end,
-                        strokeWidth = if (i == 0) 3.dp.toPx() else 2.dp.toPx()
+                        strokeWidth = (2.5f - i * 0.18f).coerceAtLeast(1f).dp.toPx()
                     )
                 }
 
-                // North marker (rotates with heading when heading-up)
+                // North marker
                 val northRel = if (moving) -heading else 0f
                 val northRad = Math.toRadians((northRel - 90f).toDouble())
                 val northPos = Offset(
-                    center.x + cos(northRad).toFloat() * (radiusPx + 16.dp.toPx()),
-                    center.y + sin(northRad).toFloat() * (radiusPx + 16.dp.toPx())
+                    center.x + (cos(northRad) * (radiusPx + 14.dp.toPx())).toFloat(),
+                    center.y + (sin(northRad) * (radiusPx + 14.dp.toPx())).toFloat()
                 )
                 val northPaint = Paint().apply {
                     isAntiAlias = true
-                    color = android.graphics.Color.WHITE
-                    textSize = 14.sp.toPx()
-                    textAlign = Paint.Align.CENTER
+                    color = android.graphics.Color.rgb(0, 229, 255)
+                    textSize = 12.sp.toPx()
                     isFakeBoldText = true
+                    textAlign = Paint.Align.CENTER
                 }
-                drawContext.canvas.nativeCanvas.drawText(
-                    "N",
-                    northPos.x,
-                    northPos.y + 5.dp.toPx(),
-                    northPaint
-                )
+                drawContext.canvas.nativeCanvas.drawText("N", northPos.x, northPos.y + 4.dp.toPx(), northPaint)
 
-                // User triangle at center pointing up
-                val userPath = Path().apply {
-                    moveTo(center.x, center.y - 14.dp.toPx())
-                    lineTo(center.x - 9.dp.toPx(), center.y + 10.dp.toPx())
-                    lineTo(center.x + 9.dp.toPx(), center.y + 10.dp.toPx())
-                    close()
+                // Plot signals (both GPS-bearing and RSSI-ring live signals!)
+                val labelPaint = Paint().apply {
+                    isAntiAlias = true
+                    color = android.graphics.Color.WHITE
+                    textSize = 10.sp.toPx()
+                    textAlign = Paint.Align.CENTER
                 }
-                drawPath(userPath, Color(0xFF00E5FF))
+                val rssiPaint = Paint().apply {
+                    isAntiAlias = true
+                    color = android.graphics.Color.rgb(57, 255, 20)
+                    textSize = 9.sp.toPx()
+                    textAlign = Paint.Align.CENTER
+                }
 
-                if (location == null) {
-                    val waitPaint = Paint().apply {
-                        isAntiAlias = true
-                        color = android.graphics.Color.argb(200, 230, 241, 245)
-                        textSize = 14.sp.toPx()
-                        textAlign = Paint.Align.CENTER
-                    }
-                    drawContext.canvas.nativeCanvas.drawText(
-                        "Waiting for GPS location…",
-                        center.x,
-                        center.y + 48.dp.toPx(),
-                        waitPaint
-                    )
-                } else {
-                    val userLat = location!!.latitude
-                    val userLon = location!!.longitude
-                    val labelPaint = Paint().apply {
-                        isAntiAlias = true
-                        textSize = 12.sp.toPx()
+                plottedHitTargets.clear()
+                val userLat = location?.latitude
+                val userLon = location?.longitude
+
+                for (signal in radarSignals) {
+                    val liveHit = live[signal.id]
+                    val isLive = liveHit != null
+
+                    val gpsDist = if (userLat != null && userLon != null && signal.estLat != null && signal.estLon != null) {
+                        Geo.distance(userLat, userLon, signal.estLat, signal.estLon)
+                    } else {
+                        null
                     }
 
-                    for (signal in labeled) {
-                        val lat = signal.estLat ?: continue
-                        val lon = signal.estLon ?: continue
-                        val distance = Geo.distance(userLat, userLon, lat, lon)
-                        val bearingTo = Geo.bearing(userLat, userLon, lat, lon)
-                        val rel = if (moving) Geo.normalizeAngle(bearingTo - heading) else bearingTo
-                        val fraction = (distance / rangeM).coerceAtMost(1f)
-                        val rad = Math.toRadians((rel - 90f).toDouble())
-                        val dx = cos(rad).toFloat()
-                        val dy = sin(rad).toFloat()
-                        val pos = Offset(
-                            center.x + dx * radiusPx * fraction,
-                            center.y + dy * radiusPx * fraction
+                    val hasTrueBearing = gpsDist != null && gpsDist >= 5f
+                    val distM: Double
+                    val angleDeg: Float
+
+                    if (hasTrueBearing) {
+                        distM = gpsDist!!.toDouble()
+                        val bearingTo = Geo.bearing(userLat!!, userLon!!, signal.estLat!!, signal.estLon!!)
+                        angleDeg = if (moving) Geo.normalizeAngle(bearingTo - heading) else bearingTo
+                    } else {
+                        // Live or nearby signal with same/no GPS: use RSSI distance on a deterministic hash angle
+                        val rssiVal = liveHit?.rssi ?: signal.lastRssi
+                        distM = Geo.rssiToDistance(rssiVal, signal.type)
+                        val hashAngle = (abs(signal.id.hashCode()) % 360).toFloat()
+                        angleDeg = if (moving) Geo.normalizeAngle(hashAngle - heading) else hashAngle
+                    }
+
+                    val beyond = distM > rangeM.toDouble()
+                    // Keep minimum radius 14% from center so dots never stack on top of the user arrow
+                    val fraction = (distM / rangeM.toDouble()).toFloat().coerceIn(0.14f, 1f)
+                    val rad = Math.toRadians((angleDeg - 90f).toDouble())
+                    val px = center.x + (cos(rad) * radiusPx * fraction).toFloat()
+                    val py = center.y + (sin(rad) * radiusPx * fraction).toFloat()
+                    val pos = Offset(px, py)
+
+                    plottedHitTargets.add(
+                        RadarPlotPoint(
+                            signal = signal,
+                            position = pos,
+                            isLive = isLive,
+                            hasTrueBearing = hasTrueBearing,
+                            distanceM = distM,
+                            rssi = liveHit?.rssi
                         )
-                        val color = Color(signal.color)
-                        val isLive = live.containsKey(signal.id)
+                    )
 
-                        if (isLive) {
-                            val core = 7.dp.toPx() + pulse * 4.dp.toPx()
-                            drawCircle(
-                                color = color.copy(alpha = 0.25f),
-                                radius = core + 10.dp.toPx(),
-                                center = pos
+                    val catColor = Color(DeviceCategory.fromCode(signal.category).colorArgb)
+                    val dotColor = if (signal.isMarked) Color(signal.color) else catColor
+
+                    // Pulse ring for live signals
+                    if (isLive) {
+                        val pulseRadius = (10f + pulse * 11f).dp.toPx()
+                        val pulseColor = if (signal.isEmergency) Color(0xFFFF1744) else dotColor
+                        drawCircle(
+                            color = pulseColor.copy(alpha = (0.45f * (1f - pulse)).coerceAtLeast(0.08f)),
+                            radius = pulseRadius,
+                            center = pos
+                        )
+                    }
+
+                    if (signal.isEmergency) {
+                        // Distinct custom-drawn icon for Police / Fire / EMS / General Emergency
+                        drawEmergencyRadarIcon(
+                            center = pos,
+                            radius = 10.dp.toPx(),
+                            subtype = resolveEmergencySubtype(signal)
+                        )
+                    } else if (hasTrueBearing) {
+                        // Solid dot with crisp white rim for GPS-bearing signals
+                        drawCircle(color = dotColor, radius = if (signal.isMarked) 6.5.dp.toPx() else 4.8.dp.toPx(), center = pos)
+                        drawCircle(color = Color.White, radius = if (signal.isMarked) 6.5.dp.toPx() else 4.8.dp.toPx(), center = pos, style = Stroke(width = 1.2.dp.toPx()))
+                    } else {
+                        // RSSI-ring live dot: translucent fill + dashed/soft ring to distinguish from GPS-bearing
+                        drawCircle(color = dotColor.copy(alpha = 0.85f), radius = if (signal.isMarked) 5.5.dp.toPx() else 4.2.dp.toPx(), center = pos)
+                        drawCircle(
+                            color = dotColor.copy(alpha = 0.6f),
+                            radius = (if (signal.isMarked) 8.5f else 6.8f).dp.toPx(),
+                            center = pos,
+                            style = Stroke(
+                                width = 1.dp.toPx(),
+                                pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 4f))
                             )
-                            drawCircle(color = color, radius = core, center = pos)
-                        } else {
-                            drawCircle(
-                                color = color.copy(alpha = 0.25f),
-                                radius = 13.dp.toPx(),
-                                center = pos
-                            )
-                            drawCircle(color = color, radius = 6.dp.toPx(), center = pos)
-                        }
+                        )
+                    }
 
-                        if (distance > rangeM) {
-                            val arrow = Path().apply {
-                                val tipX = pos.x + dx * 12.dp.toPx()
-                                val tipY = pos.y + dy * 12.dp.toPx()
-                                val baseX = pos.x - dx * 3.dp.toPx()
-                                val baseY = pos.y - dy * 3.dp.toPx()
-                                val perpX = -dy * 6.dp.toPx()
-                                val perpY = dx * 6.dp.toPx()
-                                moveTo(tipX, tipY)
-                                lineTo(baseX + perpX, baseY + perpY)
-                                lineTo(baseX - perpX, baseY - perpY)
-                                close()
-                            }
-                            drawPath(arrow, color)
-                        }
+                    // Edge arrow if beyond selected range
+                    if (beyond) {
+                        val tip = Offset(
+                            px + (cos(rad) * 10.dp.toPx()).toFloat(),
+                            py + (sin(rad) * 10.dp.toPx()).toFloat()
+                        )
+                        drawLine(dotColor, pos, tip, 2.dp.toPx())
+                    }
 
-                        labelPaint.color = color.toArgb()
-                        val text = signal.label ?: signal.name ?: signal.address
+                    // Draw label for emergency, marked, or close strong live signals
+                    val showText = signal.isEmergency || signal.isMarked || (isLive && (liveHit?.rssi ?: -99) >= -68)
+                    if (showText) {
+                        val text = (signal.label ?: signal.emergencySubtag ?: signal.name ?: signal.address.takeLast(5)).take(16)
                         drawContext.canvas.nativeCanvas.drawText(
                             text,
-                            pos.x + 10.dp.toPx(),
-                            pos.y - 10.dp.toPx(),
+                            px,
+                            py - (if (signal.isEmergency) 14 else 9).dp.toPx(),
                             labelPaint
                         )
+                        if (isLive && liveHit != null && (signal.isEmergency || signal.isMarked)) {
+                            drawContext.canvas.nativeCanvas.drawText(
+                                "${liveHit.rssi}dBm · ${formatDistanceShort(distM)}",
+                                px,
+                                py + (if (signal.isEmergency) 21 else 16).dp.toPx(),
+                                rssiPaint
+                            )
+                        }
                     }
                 }
+
+                // User triangle at center
+                val userPath = Path().apply {
+                    moveTo(center.x, center.y - 11.dp.toPx())
+                    lineTo(center.x - 7.5.dp.toPx(), center.y + 8.dp.toPx())
+                    lineTo(center.x + 7.5.dp.toPx(), center.y + 8.dp.toPx())
+                    close()
+                }
+                drawPath(userPath, color = Color(0xFF00E5FF))
+                drawPath(userPath, color = Color.White, style = Stroke(width = 1.5.dp.toPx()))
             }
         }
 
+        // Status strip
         Text(
-            text = "Speed ${(speed * 2.23694f).roundToInt()} mph   •   " +
-                "Heading ${heading.roundToInt()}°   •   " +
-                (if (moving) "heading-up" else "north-up"),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            text = String.format(
+                "%.0f mph  •  Heading %d° (%s)  •  %d on radar (tap dot to tag)",
+                mph,
+                heading.roundToInt(),
+                if (moving) "heading-up" else "north-up",
+                radarSignals.size
+            ),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.align(Alignment.CenterHorizontally)
         )
 
-        if (liveWithoutLocation.isNotEmpty()) {
-            Text(
-                text = "Live nearby (no location estimate yet)",
-                style = MaterialTheme.typography.labelLarge
-            )
+        // Closest live signals strip (tappable to tag)
+        if (liveNearbyStrip.isNotEmpty()) {
             LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                contentPadding = PaddingValues(bottom = 4.dp)
+                contentPadding = PaddingValues(horizontal = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                items(liveWithoutLocation, key = { it.id }) { entry ->
-                    LiveStripCard(entry, signalMap[entry.id])
+                items(liveNearbyStrip, key = { it.id }) { sig ->
+                    val liveHit = live[sig.id]
+                    val distM = MainViewModel.estimateDistanceM(sig, liveHit, location)
+                    Card(
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .width(156.dp)
+                            .clickable { selectedSignal = sig }
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .background(if (sig.isEmergency) Color(0xFF2E0E16) else Color.Transparent)
+                                .padding(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = (sig.label ?: sig.name ?: sig.address).take(18),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1
+                            )
+                            Text(
+                                text = "${DeviceCategory.fromCode(sig.category).label}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color(DeviceCategory.fromCode(sig.category).colorArgb),
+                                maxLines = 1
+                            )
+                            Text(
+                                text = "${liveHit?.rssi ?: sig.lastRssi} dBm · ${formatDistanceShort(distM)}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color(0xFF39FF14)
+                            )
+                        }
+                    }
                 }
             }
         }
     }
-}
 
-@Composable
-private fun LiveStripCard(entry: LiveSignal, signal: SignalEntity?) {
-    val type = if (entry.id.startsWith("WIFI")) "WIFI" else "BLE"
-    val distance = Geo.rssiToDistance(entry.rssi, type).roundToInt()
-    val name = signal?.label ?: signal?.name ?: signal?.address ?: entry.id
-    Card(
-        modifier = Modifier.width(190.dp),
-        shape = RoundedCornerShape(10.dp)
-    ) {
-        Column(
-            modifier = Modifier
-                .background(MaterialTheme.colorScheme.surfaceVariant)
-                .padding(10.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
-            Text(
-                text = name,
-                style = MaterialTheme.typography.labelLarge,
-                maxLines = 1
-            )
-            Text(
-                text = "${entry.rssi} dBm  •  ~${distance} m",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.primary
-            )
-            Text(
-                text = type,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
+    selectedSignal?.let { sig ->
+        SignalLabelDialog(
+            signal = sig,
+            viewModel = viewModel,
+            onDismiss = { selectedSignal = null },
+            onSave = { label, color, notes, alert, category, reason, manualCat, subtag, group ->
+                viewModel.updateLabel(
+                    id = sig.id,
+                    label = label,
+                    color = color,
+                    notes = notes,
+                    alert = alert,
+                    category = category,
+                    categoryReason = reason,
+                    manualCategory = manualCat,
+                    emergencySubtag = subtag,
+                    tagGroup = group
+                )
+                selectedSignal = null
+            }
+        )
     }
 }

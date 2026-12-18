@@ -3,7 +3,7 @@ package com.meidaswell.signalradar.data
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
-import java.util.Locale
+import com.meidaswell.signalradar.classify.DeviceClassifier
 
 @Entity(tableName = "signals")
 data class SignalEntity(
@@ -25,8 +25,23 @@ data class SignalEntity(
     val color: Int = 0xFF00E5FF.toInt(),
     val notes: String? = null,
     val alert: Boolean = false,
-    val lastAlertAt: Long = 0L
-)
+    val lastAlertAt: Long = 0L,
+    // v1.1.0 classification & tagging fields
+    val category: String = "UNKNOWN",
+    val categoryReason: String? = null,
+    val manualCategory: Boolean = false,
+    val emergencySubtag: String? = null,
+    val tagGroup: String? = null // "EMERGENCY", "PERSONAL", "OTHER", or null
+) {
+    val isMarked: Boolean
+        get() = !label.isNullOrBlank() || alert || tagGroup != null || manualCategory
+
+    val isEmergency: Boolean
+        get() = category == "EMERGENCY_FLEET" || tagGroup == "EMERGENCY"
+
+    val isPersonal: Boolean
+        get() = tagGroup == "PERSONAL"
+}
 
 @Entity(tableName = "sightings", indices = [Index(value = ["signalId"])])
 data class SightingEntity(
@@ -39,31 +54,4 @@ data class SightingEntity(
     val accuracy: Float? = null
 )
 
-/**
- * Small lookup table for common BLE manufacturer company identifiers.
- */
-fun manufacturerName(id: Int): String {
-    val name = when (id) {
-        0x004C -> "Apple"
-        0x0006 -> "Microsoft"
-        0x0075 -> "Samsung"
-        0x00E0 -> "Google"
-        0x0087 -> "Garmin"
-        0x067C -> "Tile"
-        0x009E -> "Bose"
-        0x012D -> "Sony"
-        0x00C4 -> "LG"
-        0x0057 -> "Harman"
-        0x022B -> "Tesla"
-        0x0068 -> "GM"
-        0x00A5 -> "Ford"
-        0x0059 -> "Nordic Semiconductor"
-        0x000D -> "Texas Instruments"
-        else -> null
-    }
-    return if (name != null) {
-        String.format(Locale.US, "0x%04X %s", id, name)
-    } else {
-        String.format(Locale.US, "0x%04X", id)
-    }
-}
+fun manufacturerName(id: Int): String = DeviceClassifier.manufacturerLabel(id)

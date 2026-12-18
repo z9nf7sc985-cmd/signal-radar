@@ -283,16 +283,30 @@ class ScanService : LifecycleService() {
             null
         }
 
-        val manufacturerData = result.scanRecord?.manufacturerSpecificData
-        val manufacturer = if (manufacturerData != null && manufacturerData.size() > 0) {
-            manufacturerName(manufacturerData.keyAt(0))
-        } else {
+        val scanRecord = result.scanRecord
+        val mfrSparse = scanRecord?.manufacturerSpecificData
+        val mfrId: Int? = if (mfrSparse != null && mfrSparse.size() > 0) mfrSparse.keyAt(0) else null
+        val mfrBytes: ByteArray? = if (mfrSparse != null && mfrSparse.size() > 0) mfrSparse.valueAt(0) else null
+        val manufacturer = mfrId?.let { manufacturerName(it) }
+
+        val serviceUuids: List<String> = scanRecord?.serviceUuids
+            ?.mapNotNull { it?.uuid?.toString()?.uppercase() }
+            ?: emptyList()
+
+        val btClass = try {
+            device.bluetoothClass
+        } catch (_: SecurityException) {
             null
         }
+        val majorClass = btClass?.majorDeviceClass
+        val deviceClass = btClass?.deviceClass
 
         val rssi = result.rssi
         val id = Repository.signalId("BLE", address)
-        LiveState.markSeen(id, rssi)
+        val emergencyOnly = settings.emergencyOnlyMode.value
+        if (!emergencyOnly) {
+            LiveState.markSeen(id, rssi)
+        }
         // Throttle DB writes: busy areas can deliver dozens of adverts per second.
         val nowMs = System.currentTimeMillis()
         val lastWrite = lastBleWriteAt[id] ?: 0L
@@ -301,14 +315,23 @@ class ScanService : LifecycleService() {
         if (lastBleWriteAt.size > 5000) lastBleWriteAt.entries.removeIf { nowMs - it.value > 60_000L }
         serviceScope.launch {
             try {
-                repository.recordSighting(
+                val recorded = repository.recordSighting(
                     type = "BLE",
                     address = address,
                     name = name,
                     manufacturer = manufacturer,
                     rssi = rssi,
-                    location = LocationTracker.location.value
+                    location = LocationTracker.location.value,
+                    manufacturerId = mfrId,
+                    manufacturerData = mfrBytes,
+                    serviceUuids = serviceUuids,
+                    bluetoothMajorClass = majorClass,
+                    bluetoothDeviceClass = deviceClass,
+                    emergencyOnly = emergencyOnly
                 )
+                if (emergencyOnly && recorded) {
+                    LiveState.markSeen(id, rssi)
+                }
             } catch (e: Exception) {
                 Log.w(TAG, "Recording BLE sighting failed", e)
             }
@@ -393,16 +416,23 @@ class ScanService : LifecycleService() {
                 val name = if (ssid.isNullOrBlank() || ssid == "<unknown ssid>") null else ssid
                 val rssi = scanResult.level
                 val id = Repository.signalId("WIFI", bssid)
-                LiveState.markSeen(id, rssi)
+                val emergencyOnly = settings.emergencyOnlyMode.value
+                if (!emergencyOnly) {
+                    LiveState.markSeen(id, rssi)
+                }
                 try {
-                    repository.recordSighting(
+                    val recorded = repository.recordSighting(
                         type = "WIFI",
                         address = bssid,
                         name = name,
                         manufacturer = null,
                         rssi = rssi,
-                        location = LocationTracker.location.value
+                        location = LocationTracker.location.value,
+                        emergencyOnly = emergencyOnly
                     )
+                    if (emergencyOnly && recorded) {
+                        LiveState.markSeen(id, rssi)
+                    }
                 } catch (e: Exception) {
                     Log.w(TAG, "Recording Wi-Fi sighting failed", e)
                 }

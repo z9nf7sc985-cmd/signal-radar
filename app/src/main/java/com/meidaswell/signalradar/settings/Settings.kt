@@ -23,6 +23,44 @@ class Settings private constructor(context: Context) {
     private val _keepDays = MutableStateFlow(prefs.getInt(KEY_KEEP_DAYS, 14).coerceIn(1, 90))
     val keepDays: StateFlow<Int> = _keepDays.asStateFlow()
 
+    // Emergency / Fleet Priority Alert Settings
+    private val _emergencyAutoAlert = MutableStateFlow(prefs.getBoolean(KEY_EMERGENCY_AUTO_ALERT, true))
+    val emergencyAutoAlert: StateFlow<Boolean> = _emergencyAutoAlert.asStateFlow()
+
+    private val _emergencyRssiThreshold = MutableStateFlow(prefs.getInt(KEY_EMERGENCY_RSSI_THRESHOLD, -78).coerceIn(-90, -55))
+    val emergencyRssiThreshold: StateFlow<Int> = _emergencyRssiThreshold.asStateFlow()
+
+    private val _emergencyCooldownMin = MutableStateFlow(prefs.getInt(KEY_EMERGENCY_COOLDOWN_MIN, 5).coerceIn(1, 30))
+    val emergencyCooldownMin: StateFlow<Int> = _emergencyCooldownMin.asStateFlow()
+
+    private val _emergencySoundEnabled = MutableStateFlow(prefs.getBoolean(KEY_EMERGENCY_SOUND_ENABLED, true))
+    val emergencySoundEnabled: StateFlow<Boolean> = _emergencySoundEnabled.asStateFlow()
+
+    private val _emergencyClusterThreshold = MutableStateFlow(prefs.getInt(KEY_EMERGENCY_CLUSTER_THRESHOLD, 3).coerceIn(2, 6))
+    val emergencyClusterThreshold: StateFlow<Int> = _emergencyClusterThreshold.asStateFlow()
+
+    private val _emergencyClusterRadiusM = MutableStateFlow(prefs.getInt(KEY_EMERGENCY_CLUSTER_RADIUS_M, 150).coerceIn(50, 500))
+    val emergencyClusterRadiusM: StateFlow<Int> = _emergencyClusterRadiusM.asStateFlow()
+
+    // Radar Display Preferences (default Show All = true so dots appear immediately!)
+    private val _radarShowAll = MutableStateFlow(prefs.getBoolean(KEY_RADAR_SHOW_ALL, true))
+    val radarShowAll: StateFlow<Boolean> = _radarShowAll.asStateFlow()
+
+    private val _radarShowEmergency = MutableStateFlow(prefs.getBoolean(KEY_RADAR_SHOW_EMERGENCY, true))
+    val radarShowEmergency: StateFlow<Boolean> = _radarShowEmergency.asStateFlow()
+
+    private val _radarShowPersonal = MutableStateFlow(prefs.getBoolean(KEY_RADAR_SHOW_PERSONAL, true))
+    val radarShowPersonal: StateFlow<Boolean> = _radarShowPersonal.asStateFlow()
+
+    private val _radarShowOther = MutableStateFlow(prefs.getBoolean(KEY_RADAR_SHOW_OTHER, true))
+    val radarShowOther: StateFlow<Boolean> = _radarShowOther.asStateFlow()
+
+    private val _emergencyOnlyMode = MutableStateFlow(prefs.getBoolean(KEY_EMERGENCY_ONLY_MODE, false))
+    val emergencyOnlyMode: StateFlow<Boolean> = _emergencyOnlyMode.asStateFlow()
+
+    private val _radarTransport = MutableStateFlow(prefs.getString(KEY_RADAR_TRANSPORT, "ALL") ?: "ALL")
+    val radarTransport: StateFlow<String> = _radarTransport.asStateFlow()
+
     fun setScanIntervalSec(value: Int) {
         val v = value.coerceIn(30, 300)
         _scanIntervalSec.value = v
@@ -52,12 +90,91 @@ class Settings private constructor(context: Context) {
         prefs.edit().putInt(KEY_KEEP_DAYS, v).apply()
     }
 
+    fun setEmergencyAutoAlert(value: Boolean) {
+        _emergencyAutoAlert.value = value
+        prefs.edit().putBoolean(KEY_EMERGENCY_AUTO_ALERT, value).apply()
+    }
+
+    fun setEmergencyRssiThreshold(value: Int) {
+        val v = value.coerceIn(-90, -55)
+        _emergencyRssiThreshold.value = v
+        prefs.edit().putInt(KEY_EMERGENCY_RSSI_THRESHOLD, v).apply()
+    }
+
+    fun setEmergencyCooldownMin(value: Int) {
+        val v = value.coerceIn(1, 30)
+        _emergencyCooldownMin.value = v
+        prefs.edit().putInt(KEY_EMERGENCY_COOLDOWN_MIN, v).apply()
+    }
+
+    fun setEmergencySoundEnabled(value: Boolean) {
+        _emergencySoundEnabled.value = value
+        prefs.edit().putBoolean(KEY_EMERGENCY_SOUND_ENABLED, value).apply()
+    }
+
+    fun setEmergencyClusterThreshold(value: Int) {
+        val v = value.coerceIn(2, 6)
+        _emergencyClusterThreshold.value = v
+        prefs.edit().putInt(KEY_EMERGENCY_CLUSTER_THRESHOLD, v).apply()
+    }
+
+    fun setEmergencyClusterRadiusM(value: Int) {
+        val v = value.coerceIn(50, 500)
+        _emergencyClusterRadiusM.value = v
+        prefs.edit().putInt(KEY_EMERGENCY_CLUSTER_RADIUS_M, v).apply()
+    }
+
+    fun setRadarShowAll(value: Boolean) {
+        _radarShowAll.value = value
+        prefs.edit().putBoolean(KEY_RADAR_SHOW_ALL, value).apply()
+    }
+
+    fun setRadarShowEmergency(value: Boolean) {
+        _radarShowEmergency.value = value
+        prefs.edit().putBoolean(KEY_RADAR_SHOW_EMERGENCY, value).apply()
+    }
+
+    fun setRadarShowPersonal(value: Boolean) {
+        _radarShowPersonal.value = value
+        prefs.edit().putBoolean(KEY_RADAR_SHOW_PERSONAL, value).apply()
+    }
+
+    fun setRadarShowOther(value: Boolean) {
+        _radarShowOther.value = value
+        prefs.edit().putBoolean(KEY_RADAR_SHOW_OTHER, value).apply()
+    }
+
+    fun setEmergencyOnlyMode(value: Boolean) {
+        _emergencyOnlyMode.value = value
+        prefs.edit().putBoolean(KEY_EMERGENCY_ONLY_MODE, value).apply()
+    }
+
+    fun setRadarTransport(value: String) {
+        val v = if (value in listOf("ALL", "BLE", "WIFI")) value else "ALL"
+        _radarTransport.value = v
+        prefs.edit().putString(KEY_RADAR_TRANSPORT, v).apply()
+    }
+
     companion object {
         private const val KEY_SCAN_INTERVAL = "scan_interval_sec"
         private const val KEY_ALERT_RADIUS = "alert_radius_m"
         private const val KEY_ALERT_COOLDOWN = "alert_cooldown_min"
         private const val KEY_BATTERY_SAVER = "battery_saver"
         private const val KEY_KEEP_DAYS = "keep_days"
+
+        private const val KEY_EMERGENCY_AUTO_ALERT = "emergency_auto_alert"
+        private const val KEY_EMERGENCY_RSSI_THRESHOLD = "emergency_rssi_threshold"
+        private const val KEY_EMERGENCY_COOLDOWN_MIN = "emergency_cooldown_min"
+        private const val KEY_EMERGENCY_SOUND_ENABLED = "emergency_sound_enabled"
+        private const val KEY_EMERGENCY_CLUSTER_THRESHOLD = "emergency_cluster_threshold"
+        private const val KEY_EMERGENCY_CLUSTER_RADIUS_M = "emergency_cluster_radius_m"
+
+        private const val KEY_RADAR_SHOW_ALL = "radar_show_all"
+        private const val KEY_RADAR_SHOW_EMERGENCY = "radar_show_emergency"
+        private const val KEY_RADAR_SHOW_PERSONAL = "radar_show_personal"
+        private const val KEY_RADAR_SHOW_OTHER = "radar_show_other"
+        private const val KEY_EMERGENCY_ONLY_MODE = "emergency_only_mode"
+        private const val KEY_RADAR_TRANSPORT = "radar_transport"
 
         @Volatile
         private var instance: Settings? = null

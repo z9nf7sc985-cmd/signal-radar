@@ -17,11 +17,13 @@ interface SignalDao {
     @Query(
         "SELECT * FROM signals WHERE label LIKE '%' || :q || '%' " +
             "OR name LIKE '%' || :q || '%' OR address LIKE '%' || :q || '%' " +
+            "OR manufacturer LIKE '%' || :q || '%' OR categoryReason LIKE '%' || :q || '%' " +
+            "OR emergencySubtag LIKE '%' || :q || '%' " +
             "ORDER BY lastSeen DESC"
     )
     fun searchSignals(q: String): Flow<List<SignalEntity>>
 
-    @Query("SELECT * FROM signals WHERE label IS NOT NULL ORDER BY lastSeen DESC")
+    @Query("SELECT * FROM signals WHERE label IS NOT NULL OR alert = 1 OR tagGroup IS NOT NULL OR manualCategory = 1 ORDER BY lastSeen DESC")
     fun labeledSignals(): Flow<List<SignalEntity>>
 
     @Query("SELECT * FROM signals WHERE alert = 1")
@@ -30,14 +32,35 @@ interface SignalDao {
     @Query("SELECT * FROM signals WHERE alert = 1")
     suspend fun alertSignalsOnce(): List<SignalEntity>
 
+    @Query("SELECT * FROM signals WHERE category = 'EMERGENCY_FLEET' OR tagGroup = 'EMERGENCY'")
+    suspend fun emergencySignalsOnce(): List<SignalEntity>
+
+    @Query("SELECT * FROM signals WHERE category = 'EMERGENCY_FLEET' OR tagGroup = 'EMERGENCY' ORDER BY lastSeen DESC")
+    fun emergencySignals(): Flow<List<SignalEntity>>
+
     @Query("SELECT * FROM signals WHERE id = :id LIMIT 1")
     suspend fun getById(id: String): SignalEntity?
 
     @Upsert
     suspend fun upsert(signal: SignalEntity)
 
-    @Query("UPDATE signals SET label = :label, color = :color, notes = :notes, alert = :alert WHERE id = :id")
-    suspend fun updateLabel(id: String, label: String?, color: Int, notes: String?, alert: Boolean)
+    @Query(
+        "UPDATE signals SET label = :label, color = :color, notes = :notes, alert = :alert, " +
+            "category = :category, categoryReason = :categoryReason, manualCategory = :manualCategory, " +
+            "emergencySubtag = :emergencySubtag, tagGroup = :tagGroup WHERE id = :id"
+    )
+    suspend fun updateLabel(
+        id: String,
+        label: String?,
+        color: Int,
+        notes: String?,
+        alert: Boolean,
+        category: String,
+        categoryReason: String?,
+        manualCategory: Boolean,
+        emergencySubtag: String?,
+        tagGroup: String?
+    )
 
     @Query("UPDATE signals SET lastAlertAt = :ts WHERE id = :id")
     suspend fun setLastAlertAt(id: String, ts: Long)
@@ -45,7 +68,7 @@ interface SignalDao {
     @Query("SELECT COUNT(*) FROM signals")
     suspend fun count(): Int
 
-    @Query("DELETE FROM signals WHERE label IS NULL")
+    @Query("DELETE FROM signals WHERE label IS NULL AND alert = 0 AND tagGroup IS NULL AND manualCategory = 0")
     suspend fun deleteUnlabeled()
 }
 

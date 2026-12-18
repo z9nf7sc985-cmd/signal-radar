@@ -1,6 +1,9 @@
 package com.meidaswell.signalradar.data
 
 import android.location.Location
+import com.meidaswell.signalradar.classify.ClassificationInput
+import com.meidaswell.signalradar.classify.DeviceCategory
+import com.meidaswell.signalradar.classify.DeviceClassifier
 import com.meidaswell.signalradar.util.Geo
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.sync.Mutex
@@ -18,6 +21,7 @@ class Repository(private val db: AppDatabase) {
     fun signalsByRssi(): Flow<List<SignalEntity>> = db.signalDao().signalsByRssi()
     fun searchSignals(q: String): Flow<List<SignalEntity>> = db.signalDao().searchSignals(q)
     fun labeledSignals(): Flow<List<SignalEntity>> = db.signalDao().labeledSignals()
+    fun emergencySignals(): Flow<List<SignalEntity>> = db.signalDao().emergencySignals()
 
     suspend fun recordSighting(
         type: String,
@@ -25,25 +29,52 @@ class Repository(private val db: AppDatabase) {
         name: String?,
         manufacturer: String?,
         rssi: Int,
-        location: Location?
-    ) {
+        location: Location?,
+        manufacturerId: Int? = null,
+        manufacturerData: ByteArray? = null,
+        serviceUuids: List<String> = emptyList(),
+        bluetoothMajorClass: Int? = null,
+        bluetoothDeviceClass: Int? = null,
+        emergencyOnly: Boolean = false
+    ): Boolean {
         val id = signalId(type, address)
         val now = System.currentTimeMillis()
         val normalizedAddress = if (type == "BLE") address.uppercase() else address.lowercase()
         val cleanName = name?.trim()?.takeIf { it.isNotEmpty() }
         val cleanMfr = manufacturer?.trim()?.takeIf { it.isNotEmpty() }
         val validFix = location != null && location.hasAccuracy() && location.accuracy <= 50f
+        val isRandomized = Geo.isRandomizedMac(normalizedAddress)
 
-        mutex.withLock {
+        return mutex.withLock {
             val existing = db.signalDao().getById(id)
+            val effectiveName = cleanName ?: existing?.name
+            val classification = DeviceClassifier.classify(
+                ClassificationInput(
+                    type = type,
+                    address = normalizedAddress,
+                    name = effectiveName,
+                    manufacturerId = manufacturerId,
+                    manufacturerData = manufacturerData,
+                    serviceUuids = serviceUuids,
+                    bluetoothMajorClass = bluetoothMajorClass,
+                    bluetoothDeviceClass = bluetoothDeviceClass,
+                    randomized = isRandomized
+                )
+            )
+
+            val isEmergencyMatch = classification.category == DeviceCategory.EMERGENCY_FLEET || (existing?.isEmergency == true)
+            if (emergencyOnly && !isEmergencyMatch) {
+                return@withLock false
+            }
+
             if (existing == null) {
                 var lat: Double? = null
                 var lon: Double? = null
                 var weightSum = 0.0
-                if (validFix) {
+                if (validFix && location != null) {
                     val w = weight(rssi)
-                    lat = location!!.latitude
-                    lon = location!!.longitude
+                    lat = location.latitude
+                    lon = location.longitude
                     weightSum = w
                 }
                 db.signalDao().upsert(
@@ -53,7 +84,7 @@ class Repository(private val db: AppDatabase) {
                         address = normalizedAddress,
                         name = cleanName,
                         manufacturer = cleanMfr,
-                        randomized = Geo.isRandomizedMac(normalizedAddress),
+                        randomized = isRandomized,
                         firstSeen = now,
                         lastSeen = now,
                         lastRssi = rssi,
@@ -61,38 +92,70 @@ class Repository(private val db: AppDatabase) {
                         seenCount = 1,
                         estLat = lat,
                         estLon = lon,
-                        weightSum = weightSum
+                        weightSum = weightSum,
+                        color = classification.category.colorArgb,
+                        category = classification.category.code,
+                        categoryReason = classification.reason,
+                        manualCategory = false
                     )
                 )
             } else {
                 var lat = existing.estLat
                 var lon = existing.estLon
                 var weightSum = existing.weightSum
-                if (validFix) {
-                    val loc = location!!
+                if (validFix && location != null) {
                     val w = weight(rssi)
                     if (lat != null && lon != null && weightSum > 0.0) {
                         val total = weightSum + w
-                        lat = (lat * weightSum + loc.latitude * w) / total
-                        lon = (lon * weightSum + loc.longitude * w) / total
+                        lat = (lat * weightSum + location.latitude * w) / total
+                        lon = (lon * weightSum + location.longitude * w) / total
                     } else {
-                        lat = loc.latitude
-                        lon = loc.longitude
+                        lat = location.latitude
+                        lon = location.longitude
                     }
                     weightSum += w
                 }
+
+                // Preserve manual category overrides! Only auto-update when not manually overridden
+                // and either existing is UNKNOWN or new classification is more specific/emergency.
+                val newCategory: String
+                val newReason: String?
+                val newColor: Int
+                if (existing.manualCategory) {
+                    newCategory = existing.category
+                    newReason = existing.categoryReason
+                    newColor = existing.color
+                } else {
+                    val existingCat = DeviceCategory.fromCode(existing.category)
+                    val shouldReplace = existingCat == DeviceCategory.UNKNOWN ||
+                        classification.category == DeviceCategory.EMERGENCY_FLEET ||
+                        (classification.category != DeviceCategory.UNKNOWN && classification.confidence >= 60)
+                    if (shouldReplace) {
+                        newCategory = classification.category.code
+                        newReason = classification.reason
+                        newColor = if (existing.label.isNullOrBlank()) classification.category.colorArgb else existing.color
+                    } else {
+                        newCategory = existing.category
+                        newReason = existing.categoryReason
+                        newColor = existing.color
+                    }
+                }
+
                 db.signalDao().upsert(
                     existing.copy(
                         name = existing.name ?: cleanName,
                         manufacturer = existing.manufacturer ?: cleanMfr,
-                        randomized = Geo.isRandomizedMac(existing.address),
+                        randomized = isRandomized,
                         lastSeen = now,
                         lastRssi = rssi,
                         maxRssi = maxOf(existing.maxRssi, rssi),
                         seenCount = existing.seenCount + 1,
                         estLat = lat,
                         estLon = lon,
-                        weightSum = weightSum
+                        weightSum = weightSum,
+                        color = newColor,
+                        category = newCategory,
+                        categoryReason = newReason
                     )
                 )
             }
@@ -111,11 +174,34 @@ class Repository(private val db: AppDatabase) {
                     )
                 )
             }
+            true
         }
     }
 
-    suspend fun updateLabel(id: String, label: String?, color: Int, notes: String?, alert: Boolean) {
-        db.signalDao().updateLabel(id, label, color, notes, alert)
+    suspend fun updateLabel(
+        id: String,
+        label: String?,
+        color: Int,
+        notes: String?,
+        alert: Boolean,
+        category: String,
+        categoryReason: String?,
+        manualCategory: Boolean,
+        emergencySubtag: String?,
+        tagGroup: String?
+    ) {
+        db.signalDao().updateLabel(
+            id = id,
+            label = label,
+            color = color,
+            notes = notes,
+            alert = alert,
+            category = category,
+            categoryReason = categoryReason,
+            manualCategory = manualCategory,
+            emergencySubtag = emergencySubtag,
+            tagGroup = tagGroup
+        )
     }
 
     suspend fun clearUnlabeled() {

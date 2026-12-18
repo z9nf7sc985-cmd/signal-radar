@@ -10,6 +10,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
@@ -23,6 +24,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlin.math.roundToInt
@@ -39,6 +41,14 @@ fun SettingsScreen(
     val batterySaver by settings.batterySaver.collectAsStateWithLifecycle()
     val keepDays by settings.keepDays.collectAsStateWithLifecycle()
 
+    val emergencyOnlyMode by settings.emergencyOnlyMode.collectAsStateWithLifecycle()
+    val emergencyAutoAlert by settings.emergencyAutoAlert.collectAsStateWithLifecycle()
+    val emergencyRssiThreshold by settings.emergencyRssiThreshold.collectAsStateWithLifecycle()
+    val emergencyCooldownMin by settings.emergencyCooldownMin.collectAsStateWithLifecycle()
+    val emergencySoundEnabled by settings.emergencySoundEnabled.collectAsStateWithLifecycle()
+    val clusterThreshold by settings.emergencyClusterThreshold.collectAsStateWithLifecycle()
+    val clusterRadiusM by settings.emergencyClusterRadiusM.collectAsStateWithLifecycle()
+
     var confirmClear by remember { mutableStateOf(false) }
 
     Column(
@@ -48,39 +58,90 @@ fun SettingsScreen(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        Text(
+            "Emergency / Fleet Priority Alerts",
+            style = MaterialTheme.typography.titleLarge,
+            color = Color(0xFFFF5252)
+        )
+
+        SettingToggleRow(
+            title = "Emergency-Only Mode",
+            subtitle = "Radar, Map & scanner focus exclusively on Emergency / Fleet signals (skips logging non-emergency devices to DB)",
+            checked = emergencyOnlyMode,
+            onCheckedChange = { settings.setEmergencyOnlyMode(it) }
+        )
+
+        SettingToggleRow(
+            title = "Auto-alert on Emergency / Fleet signals",
+            subtitle = "Trigger priority alert when any emergency/fleet signal is detected nearby (even if unmarked)",
+            checked = emergencyAutoAlert,
+            onCheckedChange = { settings.setEmergencyAutoAlert(it) }
+        )
+
+        SettingToggleRow(
+            title = "Priority alert sound",
+            subtitle = "Play notification sound alongside urgent double-pulse vibration",
+            checked = emergencySoundEnabled,
+            onCheckedChange = { settings.setEmergencySoundEnabled(it) }
+        )
+
+        SettingSlider(
+            title = "Emergency RSSI sensitivity",
+            valueText = "$emergencyRssiThreshold dBm",
+            value = emergencyRssiThreshold.toFloat(),
+            range = -90f..-55f,
+            onChange = { settings.setEmergencyRssiThreshold(it.roundToInt()) }
+        )
+
+        SettingSlider(
+            title = "Emergency alert cooldown",
+            valueText = "$emergencyCooldownMin min",
+            value = emergencyCooldownMin.toFloat(),
+            range = 1f..30f,
+            onChange = { settings.setEmergencyCooldownMin(it.roundToInt()) }
+        )
+
+        SettingSlider(
+            title = "Major incident cluster threshold",
+            valueText = "$clusterThreshold signals",
+            value = clusterThreshold.toFloat(),
+            range = 2f..6f,
+            onChange = { settings.setEmergencyClusterThreshold(it.roundToInt()) }
+        )
+
+        SettingSlider(
+            title = "Cluster radius",
+            valueText = "$clusterRadiusM m",
+            value = clusterRadiusM.toFloat(),
+            range = 50f..500f,
+            onChange = { settings.setEmergencyClusterRadiusM(it.roundToInt()) }
+        )
+
+        HorizontalDivider()
+
         Text("Scanning", style = MaterialTheme.typography.titleLarge)
 
         SettingSlider(
-            title = "Scan interval",
+            title = "Wi-Fi scan interval",
             valueText = "$scanInterval s",
             value = scanInterval.toFloat(),
             range = 30f..300f,
             onChange = { settings.setScanIntervalSec(it.roundToInt()) }
         )
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text("Battery saver", style = MaterialTheme.typography.bodyLarge)
-                Text(
-                    "Use balanced BLE scan mode instead of low latency",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            Switch(
-                checked = batterySaver,
-                onCheckedChange = { settings.setBatterySaver(it) }
-            )
-        }
+        SettingToggleRow(
+            title = "Battery saver",
+            subtitle = "Use balanced BLE scan mode instead of low latency",
+            checked = batterySaver,
+            onCheckedChange = { settings.setBatterySaver(it) }
+        )
 
-        Text("Alerts", style = MaterialTheme.typography.titleLarge)
+        HorizontalDivider()
+
+        Text("Marked Signal Alerts", style = MaterialTheme.typography.titleLarge)
 
         SettingSlider(
-            title = "Alert radius",
+            title = "Approach alert radius",
             valueText = "$alertRadius m",
             value = alertRadius.toFloat(),
             range = 100f..2000f,
@@ -88,12 +149,14 @@ fun SettingsScreen(
         )
 
         SettingSlider(
-            title = "Alert cooldown",
+            title = "Marked alert cooldown",
             valueText = "$alertCooldown min",
             value = alertCooldown.toFloat(),
             range = 1f..60f,
             onChange = { settings.setAlertCooldownMin(it.roundToInt()) }
         )
+
+        HorizontalDivider()
 
         Text("Data", style = MaterialTheme.typography.titleLarge)
 
@@ -119,23 +182,27 @@ fun SettingsScreen(
             Text("Clear unlabeled signals")
         }
 
-        Text("Permissions", style = MaterialTheme.typography.titleLarge)
         OutlinedButton(
             onClick = onOpenPermissions,
             modifier = Modifier.fillMaxWidth()
         ) {
-            Text("Permissions & setup")
+            Text("Permissions & battery setup")
         }
+
+        HorizontalDivider()
 
         Text("About & Limitations", style = MaterialTheme.typography.titleLarge)
         Text(
-            "• Wi-Fi scanning is throttled by Android (roughly 4 scans per 2 minutes in the foreground).\n\n" +
-                "• Many phones and watches randomize BLE MAC addresses, so a labeled device may appear " +
-                "under a new address over time.\n\n" +
-                "• Location estimates are rough: they are an RSSI-weighted average of where the signal " +
-                "was heard, not a precise position.\n\n" +
-                "• Intended for finding your own or known vehicles and devices. Do not use it to stalk anyone.",
-            style = MaterialTheme.typography.bodyMedium,
+            text = """
+                Signal Radar v1.1.0
+
+                • Android limits Wi-Fi scans to ~4 scans per 2 minutes for apps (disable 'Wi-Fi scan throttling' in Developer Options for faster scans).
+                • Passive BT/Wi-Fi heuristics cannot detect every emergency vehicle and may occasionally flag commercial fleet gear (e.g., Cradlepoint routers or Panasonic Toughbooks).
+                • Many phones, watches, and earbuds randomize their BLE MAC address periodically, so labels on those may not stick.
+                • Distance and location estimates are rough (RSSI path-loss and weighted GPS averages).
+                • Intended for situational awareness and finding your own/known devices — do not use it to stalk or track individuals.
+            """.trimIndent(),
+            style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
@@ -144,21 +211,45 @@ fun SettingsScreen(
         AlertDialog(
             onDismissRequest = { confirmClear = false },
             title = { Text("Clear unlabeled signals?") },
-            text = {
-                Text("This removes all signals without a label and their logged sightings. Labeled signals are kept.")
-            },
+            text = { Text("This deletes all unmarked signals and their sightings. Labeled, alerted, and manually tagged signals are kept.") },
             confirmButton = {
-                TextButton(
-                    onClick = {
-                        viewModel.clearUnlabeled()
-                        confirmClear = false
-                    }
-                ) { Text("Clear") }
+                TextButton(onClick = {
+                    viewModel.clearUnlabeled()
+                    confirmClear = false
+                }) {
+                    Text("Clear")
+                }
             },
             dismissButton = {
-                TextButton(onClick = { confirmClear = false }) { Text("Cancel") }
+                TextButton(onClick = { confirmClear = false }) {
+                    Text("Cancel")
+                }
             }
         )
+    }
+}
+
+@Composable
+private fun SettingToggleRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            Text(
+                subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
 
@@ -175,16 +266,8 @@ private fun SettingSlider(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyLarge,
-                modifier = Modifier.weight(1f)
-            )
-            Text(
-                text = valueText,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.primary
-            )
+            Text(title, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+            Text(valueText, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
         }
         Slider(
             value = value.coerceIn(range.start, range.endInclusive),
