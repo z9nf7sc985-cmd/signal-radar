@@ -24,8 +24,18 @@ object PoliceDetectionEngine {
         "whelen", "federal signal", "fedsig", "stalker", "kustom", "decatur", "flock", "bodyworn",
         "police", "sheriff", "chp", "trooper", "highway patrol", "patrol", "squad",
         "redding pd", "shasta sheriff", "anderson pd", "shascom",
+        "rpd", "scso", "k9", "k-9",
     )
-    private val STRONG_BOUNDARY = setOf("ab3", "ab4", "4re", "v300", "apx", "xts", "chp", "flock", "patrol", "squad")
+    private val STRONG_BOUNDARY = setOf("ab3", "ab4", "4re", "v300", "apx", "xts", "chp", "flock", "patrol", "squad", "rpd", "scso", "k9", "k-9")
+
+    /** v1.4.1: generic fleet routers (Cradlepoint, Sierra Wireless, Peplink/Pepwave, AirLink, FirstNet).
+     *  Used by fire, EMS, utilities and commercial fleets, so neutral unless corroborated. */
+    private val GENERIC_FLEET = listOf(
+        "cradlepoint", "sierra wireless", "airlink", "peplink", "pepwave", "firstnet",
+        "ibr600", "ibr900", "ibr1700", "ibr", "mp70", "rv50", "cp-",
+    )
+    private val GENERIC_FLEET_OUI = listOf("cradlepoint", "sierra wireless", "peplink")
+    const val NEUTRAL_FLEET_MAX_CONFIDENCE = 45
 
     private val SCANNER = listOf(
         "bcd536hp", "bcd436hp", "bcd996", "sds100", "sds200", "uniden", "whistler", "trx-1", "trx-2",
@@ -35,10 +45,7 @@ object PoliceDetectionEngine {
     )
     private val SCANNER_BOUNDARY = setOf("uniden", "whistler", "scanner", "kenwood", "icom", "yaesu", "harris", "btech", "escort", "maxcam")
 
-    private val FLEET = listOf(
-        "cradlepoint", "sierra wireless", "airlink", "toughbook", "getac", "peplink", "pepwave", "firstnet",
-        "ibr900", "ibr1700", "mp70", "rv50",
-    )
+    private val FLEET = GENERIC_FLEET + listOf("toughbook", "getac")
 
     private val STRONG_OUI_REASONS = listOf("axon", "motorola solutions")
     private val FLEET_OUI_REASONS = listOf("cradlepoint", "sierra wireless", "peplink", "getac", "panasonic")
@@ -103,15 +110,45 @@ object PoliceDetectionEngine {
             var conf = 72 + 8 * (s.seenCount - 1).coerceIn(0, 3)
             if (s.lastRssi >= -65) conf += 10
             conf = conf.coerceAtMost(95)
+            if (isGenericFleet(s)) {
+                // Solo generic fleet router: neutral, always below the minimum police threshold (60%)
+                val neutral = (35 + (if (s.lastRssi >= -65) 5 else 0) + (s.seenCount - 1).coerceIn(0, 5))
+                    .coerceAtMost(NEUTRAL_FLEET_MAX_CONFIDENCE)
+                return PoliceAssessment(true, neutral, PoliceMatchTier.FLEET_ROUTER,
+                    "Neutral fleet router: $fleet (not police unless corroborated)", pretty(fleet))
+            }
             return PoliceAssessment(true, conf, PoliceMatchTier.FLEET_ROUTER, "Fleet router / MDT: $fleet (${s.seenCount}x seen)", pretty(fleet))
         }
 
         return PoliceAssessment(false, 0, null, "No police signature", null)
     }
 
-    /** Confirmed = police target whose confidence meets the threshold and repeated-sighting rule. */
-    fun isConfirmed(s: SignalEntity, threshold: Int, minSightings: Int): PoliceAssessment? {
+    fun isGenericFleet(s: SignalEntity): Boolean {
+        val text = listOfNotNull(s.name, s.categoryReason, s.manufacturer, s.label).joinToString(" ").lowercase(Locale.US)
+        val reasonText = (s.categoryReason ?: "").lowercase(Locale.US)
+        if (hit(text, GENERIC_FLEET, emptySet()) != null) return true
+        return reasonText.startsWith("oui:") && GENERIC_FLEET_OUI.any { reasonText.contains(it) }
+    }
+
+    /** True if this signal can corroborate a generic fleet router as police: manual Police/Scanner tag,
+     *  strong law-enforcement signature, scanner/radio gear, or a Toughbook / Getac MDT. */
+    fun isCorroboratingPoliceDevice(s: SignalEntity): Boolean {
         val a = assess(s)
+        if (!a.isPoliceTarget) return false
+        if (a.tier != PoliceMatchTier.FLEET_ROUTER) return true
+        return !isGenericFleet(s)
+    }
+
+    /** Elevate a neutral generic fleet router once corroborated by a police device or identifier. */
+    fun corroboratedFleet(base: PoliceAssessment, by: String): PoliceAssessment =
+        base.copy(confidence = 85, reason = base.reason.substringBefore(" (not police") + " · corroborated by " + by)
+
+    /** Confirmed = police target whose confidence meets the threshold and repeated-sighting rule. */
+    fun isConfirmed(s: SignalEntity, threshold: Int, minSightings: Int): PoliceAssessment? =
+        confirmAssessment(s, assess(s), threshold, minSightings)
+
+    /** Apply the threshold and repeated-sighting rules to an assessment (possibly corroborated). */
+    fun confirmAssessment(s: SignalEntity, a: PoliceAssessment, threshold: Int, minSightings: Int): PoliceAssessment? {
         if (!a.isPoliceTarget) return null
         if (a.confidence < threshold) return null
         if (a.tier == PoliceMatchTier.FLEET_ROUTER && s.seenCount < minSightings && s.lastRssi < -65) return null

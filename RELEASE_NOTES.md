@@ -27,5 +27,14 @@ Leftover signals that dropped off no longer clutter the Radar and Map, so active
 
 **Database safety:** auto-clear only changes what is drawn. Nothing is deleted from the database; older signals stay in the Signals list and history.
 
+### Changed: Cradlepoint and other generic fleet routers are neutral (Police Detection Mode)
+- A **solo Cradlepoint** (Cradlepoint hardware address, `Cradlepoint`, `IBR...`, `CP-...`) or similar generic fleet router (Sierra Wireless / AirLink, Peplink / Pepwave, FirstNet) is treated as a neutral **Fleet / General Emergency** signal, not police. Fire, EMS, utility vans and commercial fleets use these routers too.
+- On its own it scores at most **45%** police confidence, below the lowest Police Detection Mode threshold (60%), so it never triggers police detections, approach beeps or police auto-tagging by itself.
+- It is raised to police (85%) only when corroborated by:
+  1. a **police device seen with it**: a saved correlation link (60%+ link confidence, which needs the strict repeated co-sighting rule) to a police device, or a police device live at the same moment at a similar signal strength (within 12 dBm), such as Axon, WatchGuard, Motorola APX, Stalker/Kustom radar or a Toughbook / Getac;
+  2. an **explicit law-enforcement name** of its own, such as POLICE, SHERIFF, CHP, RPD, SCSO, PATROL or K9 (RPD, SCSO and K9 are newly recognized);
+  3. your own **manual Police tag**.
+- Toughbook / Getac MDTs keep their previous scoring.
+
 ### From v1.4.0
 Get Directions (signal pins, address search, long-press pin, and from the tag dialog on the Signals list / Radar), in-app Navigation Mode with turn-by-turn banner, rerouting and offline direct guidance, and Direction-of-Travel Filtering in Police Detection Mode.

@@ -577,7 +577,15 @@ class ScanService : LifecycleService() {
         val beepCandidates = mutableListOf<com.meidaswell.signalradar.scan.PoliceDetection>()
         for ((id, liveSig) in liveNow) {
             val s = repository.signalDao.getById(id) ?: continue
-            val a = com.meidaswell.signalradar.classify.PoliceDetectionEngine.isConfirmed(s, threshold, minSightings) ?: continue
+            val engine = com.meidaswell.signalradar.classify.PoliceDetectionEngine
+            var base = engine.assess(s)
+            if (base.isPoliceTarget && base.tier == com.meidaswell.signalradar.classify.PoliceMatchTier.FLEET_ROUTER &&
+                engine.isGenericFleet(s)
+            ) {
+                val by = fleetCorroboration(s, liveNow.keys)
+                if (by != null) base = engine.corroboratedFleet(base, by)
+            }
+            val a = engine.confirmAssessment(s, base, threshold, minSightings) ?: continue
             detections.add(
                 com.meidaswell.signalradar.scan.PoliceDetection(
                     signalId = id,
@@ -665,6 +673,35 @@ class ScanService : LifecycleService() {
         }
         val relation = td.classify(settings.policeTravelFilter.value, speed, rel, trend)
         return td.adjust(baseConfidence, relation)
+    }
+
+    /**
+     * v1.4.1: a generic fleet router (e.g. Cradlepoint) is only treated as police when corroborated by
+     * a correlated police device (saved link with >= 60% link confidence, which needs the strict
+     * repeated co-sighting rule) or a police device live right now at a similar signal strength
+     * (within 12 dBm). Explicit law-enforcement names and manual Police tags are already handled
+     * by PoliceDetectionEngine.assess before the fleet check.
+     */
+    private suspend fun fleetCorroboration(s: com.meidaswell.signalradar.data.SignalEntity, liveIds: Set<String>): String? {
+        val engine = com.meidaswell.signalradar.classify.PoliceDetectionEngine
+        val parentId = s.linkedParentId
+        if (parentId != null && s.linkConfidence >= 60) {
+            val parent = repository.signalDao.getById(parentId)
+            if (parent != null && engine.isCorroboratingPoliceDevice(parent)) {
+                return "linked " + (parent.label ?: parent.name ?: parent.address)
+            }
+        }
+        val live = LiveState.signals.value
+        for (otherId in liveIds) {
+            if (otherId == s.id) continue
+            val otherLive = live[otherId] ?: continue
+            if (kotlin.math.abs(otherLive.rssi - s.lastRssi) > 12) continue
+            val other = repository.signalDao.getById(otherId) ?: continue
+            if (engine.isCorroboratingPoliceDevice(other)) {
+                return "co-located " + (other.label ?: other.name ?: other.address)
+            }
+        }
+        return null
     }
 
     private fun startMaintenanceLoop() {
