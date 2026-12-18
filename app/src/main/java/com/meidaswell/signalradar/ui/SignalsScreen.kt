@@ -106,6 +106,10 @@ fun SignalsScreen(
     var sortField by remember { mutableStateOf(SortField.DISTANCE) }
     var sortAscending by remember { mutableStateOf(SortField.DISTANCE.defaultAscending) }
     var showFilters by remember { mutableStateOf(false) }
+    var activeOnly by remember { mutableStateOf(false) }
+    val listStaleTimeoutMs = com.meidaswell.signalradar.util.StaleSignals.timeoutMs(
+        viewModel.settings.staleTimeoutMin.collectAsStateWithLifecycle().value
+    )
 
     var selected by remember { mutableStateOf<SignalEntity?>(null) }
     var tick by remember { mutableStateOf(System.currentTimeMillis()) }
@@ -140,6 +144,9 @@ fun SignalsScreen(
 
         val filtered = allSignals.filter { sig ->
             val liveHit = live[sig.id]
+            if (activeOnly && liveHit == null &&
+                com.meidaswell.signalradar.util.StaleSignals.isStale(sig.lastSeen, now, listStaleTimeoutMs)
+            ) return@filter false
             val matchesQuery = q.isEmpty() ||
                 sig.label?.lowercase()?.contains(q) == true ||
                 sig.name?.lowercase()?.contains(q) == true ||
@@ -222,6 +229,11 @@ fun SignalsScreen(
                     label = { Text(tf.label) }
                 )
             }
+            FilterChip(
+                selected = activeOnly,
+                onClick = { activeOnly = !activeOnly },
+                label = { Text("Active only") }
+            )
             FilterChip(
                 selected = tagFilter == TagFilter.EMERGENCY,
                 onClick = {

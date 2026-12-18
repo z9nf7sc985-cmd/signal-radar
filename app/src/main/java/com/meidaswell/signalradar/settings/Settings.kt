@@ -84,6 +84,24 @@ class Settings private constructor(context: Context) {
     private val _policeTravelFilter = MutableStateFlow(prefs.getBoolean("police_travel_filter", true))
     val policeTravelFilter: StateFlow<Boolean> = _policeTravelFilter.asStateFlow()
 
+    // v1.4.1 auto-fade / auto-clear of stale signals (display only)
+    private val _autoClearStale = MutableStateFlow(prefs.getBoolean("auto_clear_stale", true))
+    val autoClearStale: StateFlow<Boolean> = _autoClearStale.asStateFlow()
+
+    private val _staleTimeoutMin = MutableStateFlow(prefs.getInt("stale_timeout_min", 2).let { if (it in listOf(1, 2, 5, 10)) it else 2 })
+    val staleTimeoutMin: StateFlow<Int> = _staleTimeoutMin.asStateFlow()
+
+    private val _keepManualPinsOnMap = MutableStateFlow(prefs.getBoolean("keep_manual_pins_on_map", true))
+    val keepManualPinsOnMap: StateFlow<Boolean> = _keepManualPinsOnMap.asStateFlow()
+
+    fun setAutoClearStale(v: Boolean) { _autoClearStale.value = v; prefs.edit().putBoolean("auto_clear_stale", v).apply() }
+    fun setStaleTimeoutMin(v: Int) {
+        val c = if (v in listOf(1, 2, 5, 10)) v else 2
+        _staleTimeoutMin.value = c
+        prefs.edit().putInt("stale_timeout_min", c).apply()
+    }
+    fun setKeepManualPinsOnMap(v: Boolean) { _keepManualPinsOnMap.value = v; prefs.edit().putBoolean("keep_manual_pins_on_map", v).apply() }
+
     private val _correlationMinCoSightings = MutableStateFlow(prefs.getInt("correlation_min_co_sightings", 4).coerceIn(4, 10))
     val correlationMinCoSightings: StateFlow<Int> = _correlationMinCoSightings.asStateFlow()
 

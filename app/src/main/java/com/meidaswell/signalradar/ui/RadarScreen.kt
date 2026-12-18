@@ -34,6 +34,8 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.delay
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -93,6 +95,17 @@ fun RadarScreen(viewModel: MainViewModel) {
     val policeDetections by com.meidaswell.signalradar.scan.LiveState.policeDetections.collectAsStateWithLifecycle()
 
     var rangeM by remember { mutableStateOf(100) }
+    val autoClearStale by settings.autoClearStale.collectAsStateWithLifecycle()
+    val staleTimeoutMin by settings.staleTimeoutMin.collectAsStateWithLifecycle()
+    val staleTimeoutMs = com.meidaswell.signalradar.util.StaleSignals.timeoutMs(staleTimeoutMin)
+    // Periodic clock so stale signals fade and clear even when no new scan arrives
+    var staleNow by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(2000)
+            staleNow = System.currentTimeMillis()
+        }
+    }
     var selectedSignal by remember { mutableStateOf<SignalEntity?>(null) }
 
     val view = LocalView.current
@@ -125,7 +138,8 @@ fun RadarScreen(viewModel: MainViewModel) {
 
     // Filter signals for the Radar canvas
     val radarSignals = remember(
-        allSignals, live, emergencyOnly, showAll, showEmergency, showPersonal, showOther, transport
+        allSignals, live, emergencyOnly, showAll, showEmergency, showPersonal, showOther, transport,
+        autoClearStale, staleTimeoutMs, staleNow
     ) {
         allSignals.filter { sig ->
             val isLive = live.containsKey(sig.id)
@@ -152,6 +166,13 @@ fun RadarScreen(viewModel: MainViewModel) {
                     else -> showOther
                 }
                 groupOk && (isLive || (sig.estLat != null && sig.estLon != null))
+            }
+        }.filter { sig ->
+            // Auto-clear: drop signals not seen within the stale timeout (display only)
+            if (!autoClearStale) true
+            else {
+                val seen = maxOf(sig.lastSeen, live[sig.id]?.lastSeen ?: 0L)
+                !com.meidaswell.signalradar.util.StaleSignals.isStale(seen, staleNow, staleTimeoutMs)
             }
         }.sortedByDescending { sig ->
             // Prioritize emergency & marked signals on top if we cap count
@@ -427,6 +448,17 @@ fun RadarScreen(viewModel: MainViewModel) {
                         )
                     )
 
+                    // Auto-fade: full opacity while fresh, down to ~25% at the stale timeout
+                    val seenAt = maxOf(signal.lastSeen, liveHit?.lastSeen ?: 0L)
+                    val fadeAlpha = com.meidaswell.signalradar.util.StaleSignals.fadeAlpha(staleNow - seenAt, staleTimeoutMs)
+                    val nativeCanvas = drawContext.canvas.nativeCanvas
+                    val layerSaved = if (fadeAlpha < 0.999f) {
+                        nativeCanvas.saveLayer(
+                            0f, 0f, size.width, size.height,
+                            Paint().apply { alpha = (fadeAlpha * 255f).toInt().coerceIn(0, 255) }
+                        )
+                    } else -1
+
                     val catColor = Color(DeviceCategory.fromCode(signal.category).colorArgb)
                     val dotColor = if (signal.isMarked) Color(signal.color) else catColor
 
@@ -494,6 +526,7 @@ fun RadarScreen(viewModel: MainViewModel) {
                             )
                         }
                     }
+                    if (layerSaved >= 0) nativeCanvas.restoreToCount(layerSaved)
                 }
 
                 if (policeMode) {

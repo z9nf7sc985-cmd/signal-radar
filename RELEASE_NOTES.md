@@ -1,33 +1,31 @@
-# Signal Radar v1.4.0
+# Signal Radar v1.4.1
 
-Installs over v1.3.0 / v1.2.0 / v1.1.0 / v1.0.0 (same package, same signing key). No database change (DB version 3), so saved signals, labels and tags are kept.
+Installs over v1.4.0 / v1.3.0 / v1.2.0 / v1.1.0 / v1.0.0 (same package, same signing key). No database change (DB version 3), so saved signals, labels, plates and photos are kept.
 
-**Download:** `SignalRadar-v1.4.0.apk` (versionCode 5, Android 8.0+).
+**Download:** `SignalRadar-v1.4.1.apk` (versionCode 6, Android 8.0+).
 
-### New: Get Directions
-- **Tap a signal pin on the Map:** a card shows the signal's icon, distance, plate (if saved), and **Get Directions**, **Tag / Edit** and **Maps ↗** (opens Google Maps navigation).
-- **Search bar on the Map:** "Search address or place…" looks up addresses and places (OpenStreetMap Nominatim, biased near your GPS or Redding) and routes to the one you pick.
-- **Long-press anywhere on the Map** to drop a pin, then tap **Get Directions**.
-- **Any spotted sighting from the Signals list or Radar:** tap it to open its tag dialog, which now has a **Get Directions** button at the top (shown when the signal has a saved GPS location). Tapping it jumps to the **Map** tab and starts navigation to that sighting's estimated location.
+### New: Auto-fade & auto-clear stale signals
+Leftover signals that dropped off no longer clutter the Radar and Map, so active police hits stand out.
 
-### New: Navigation Mode (in the Map tab)
-- Driving route from the free public OSRM router (router.project-osrm.org) drawn as a blue line, with a destination marker.
-- **Top banner** with the next turn arrow, instruction and distance to the maneuver; it advances as you pass each turn.
-- **Auto-reroute** when you stay more than ~80 m off the route for ~6 s.
-- **Bottom bar** with ETA, remaining distance, destination name, Heading-up / North-up toggle, **Maps ↗** and a red **End** button.
-- **Heading-up driving camera** (zoom ~17) that follows you; dragging the map pauses following and shows a **Recenter** pill.
-- **No internet?** Falls back to a dashed cyan direct line to the destination with straight-line distance and compass bearing, plus a **Retry** button.
-- "Arrived" is shown within ~30 m of the destination.
-- Signal pins, emergency icons, cluster halos and police mode indicators keep working while navigating.
+**Settings › Stale Signals (Radar & Map)**
+- **Auto-clear stale signals** (default ON): signals disappear from the Radar and Map once they haven't been seen for the stale timeout.
+- **Stale signal timeout**: 1 min, **2 min** (default), 5 min or 10 min.
+- **Keep manually tagged pins on Map** (default ON): pins you labeled, categorized, grouped, or gave a plate or photo stay on the Map even when stale. Police signals tagged automatically by Police Detection Mode still clear unless you renamed them.
 
-### New: Direction-of-Travel Filtering (Settings › Police Detection Mode, default ON)
-Only applies while Police Detection Mode is on and you're moving (~3 mph / 1.3 m/s or faster). It compares your driving heading with the direction to each confirmed police signal, plus that signal's RSSI trend:
-- **CLOSING:** the signal is within ±45° ahead of you, or its signal strength is rising by 4 dBm or more. Full confidence, plus a small +5% approach boost (capped at 100%).
-- **CROSS-STREET:** the signal is about 55°–125° off your heading (to the side) with flat or falling strength. Confidence −12%, and its approach beeps are silenced so cross-street traffic doesn't false-alarm.
-- **PASSING:** the signal is more than 125° off your heading (behind you) and not getting stronger. Confidence −18%, and its approach beeps are silenced.
-- The Police HUD on the Radar (and the police indicator on the Map) shows the motion tag, e.g. `POLICE DETECTED · ~24 m · 90% · CLOSING`.
-- When you're stopped, when the toggle is off, or when there's no direction to the signal, detection behaves as before.
+**Radar**
+- A signal stays at full opacity for the first half of the timeout, then fades smoothly down to about 25% opacity by the timeout.
+- With Auto-clear ON, it disappears from the Radar once past the timeout. With Auto-clear OFF, old signals stay on the Radar at 25% opacity.
+- The Radar clock refreshes every 2 seconds, so fading and clearing happen on time even when no new scan arrives.
 
-### Notes
-- Routing and address search need internet; tiles are cached by osmdroid as before.
-- ETA and remaining distance are estimated from the route total scaled by how close you are.
+**Map**
+- Same fade, and with Auto-clear ON the same hiding of stale pins, except: pins you tagged yourself stay if "Keep manually tagged pins on Map" is on, and the signal you're navigating to is never hidden.
+- New chip next to Search: **Active** (only recent pins, plus kept manual pins) or **All history** (every logged pin, stale ones faded). While showing All history, a **Clear stale** chip switches back to Active in one tap.
+- The map refreshes every 2 seconds so pins fade and disappear on time.
+
+**Signals list**
+- New **Active only** chip hides signals not seen within the stale timeout (live signals always show).
+
+**Database safety:** auto-clear only changes what is drawn. Nothing is deleted from the database; older signals stay in the Signals list and history.
+
+### From v1.4.0
+Get Directions (signal pins, address search, long-press pin, and from the tag dialog on the Signals list / Radar), in-app Navigation Mode with turn-by-turn banner, rerouting and offline direct guidance, and Direction-of-Travel Filtering in Police Detection Mode.

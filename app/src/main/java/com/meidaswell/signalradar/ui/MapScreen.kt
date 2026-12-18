@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.sp
 import android.content.Intent
 import android.net.Uri
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import com.meidaswell.signalradar.data.SignalEntity
 import com.meidaswell.signalradar.nav.NavRequests
 import com.meidaswell.signalradar.nav.NavTarget
@@ -98,6 +99,20 @@ fun MapScreen(viewModel: MainViewModel) {
     val clusterRadiusM by viewModel.settings.emergencyClusterRadiusM.collectAsStateWithLifecycle()
 
     var showAll by remember { mutableStateOf(false) }
+    val autoClearStale by viewModel.settings.autoClearStale.collectAsStateWithLifecycle()
+    val staleTimeoutMin by viewModel.settings.staleTimeoutMin.collectAsStateWithLifecycle()
+    val keepManualPins by viewModel.settings.keepManualPinsOnMap.collectAsStateWithLifecycle()
+    val staleTimeoutMs = com.meidaswell.signalradar.util.StaleSignals.timeoutMs(staleTimeoutMin)
+    // null = follow the Auto-clear setting; true = Active view; false = All history
+    var mapActiveOverride by remember { mutableStateOf<Boolean?>(null) }
+    val mapActiveOnly = mapActiveOverride ?: autoClearStale
+    var staleNow by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(2000)
+            staleNow = System.currentTimeMillis()
+        }
+    }
     var centeredOnce by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val speed by viewModel.speed.collectAsStateWithLifecycle()
@@ -250,7 +265,8 @@ fun MapScreen(viewModel: MainViewModel) {
         }
     }
 
-    LaunchedEffect(allSignals, showAll, emergencyOnly, alertRadiusM, cluster, clusterRadiusM) {
+    LaunchedEffect(allSignals, showAll, emergencyOnly, alertRadiusM, cluster, clusterRadiusM,
+        mapActiveOnly, staleTimeoutMs, keepManualPins, staleNow, navDest?.signalId) {
         mapView.overlays.removeAll(dynamicOverlays)
         dynamicOverlays.clear()
 
@@ -273,8 +289,14 @@ fun MapScreen(viewModel: MainViewModel) {
             else -> allSignals.filter { (it.isMarked || it.isEmergency) && it.estLat != null && it.estLon != null }
         }
 
-        val now = System.currentTimeMillis()
+        val now = staleNow
+        val navSignalId = navDest?.signalId
         for (sig in list) {
+            val stale = com.meidaswell.signalradar.util.StaleSignals.isStale(sig.lastSeen, now, staleTimeoutMs)
+            if (mapActiveOnly && stale && sig.id != navSignalId &&
+                !(keepManualPins && com.meidaswell.signalradar.util.StaleSignals.isManuallyTagged(sig))
+            ) continue
+            val fadeAlpha = com.meidaswell.signalradar.util.StaleSignals.fadeAlpha(now - sig.lastSeen, staleTimeoutMs)
             val lat = sig.estLat ?: continue
             val lon = sig.estLon ?: continue
             val point = GeoPoint(lat, lon)
@@ -307,6 +329,7 @@ fun MapScreen(viewModel: MainViewModel) {
                     droppedPin = null
                     true
                 }
+                alpha = fadeAlpha
             }
             dynamicOverlays.add(marker)
         }
@@ -439,6 +462,18 @@ fun MapScreen(viewModel: MainViewModel) {
                 onClick = { searchOpen = !searchOpen; if (!searchOpen) searchResults = emptyList() },
                 label = { Text("Search") }
             )
+            FilterChip(
+                selected = mapActiveOnly,
+                onClick = { mapActiveOverride = !mapActiveOnly },
+                label = { Text(if (mapActiveOnly) "Active" else "All history") }
+            )
+            if (!mapActiveOnly) {
+                FilterChip(
+                    selected = false,
+                    onClick = { mapActiveOverride = true },
+                    label = { Text("Clear stale") }
+                )
+            }
           }
           if (searchOpen) {
             OutlinedTextField(

@@ -10,6 +10,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -58,6 +59,9 @@ fun SettingsScreen(
     val policeAutoTag by settings.policeAutoTag.collectAsStateWithLifecycle()
     val policeTravelFilter by settings.policeTravelFilter.collectAsStateWithLifecycle()
     val corrMin by settings.correlationMinCoSightings.collectAsStateWithLifecycle()
+    val autoClearStale by settings.autoClearStale.collectAsStateWithLifecycle()
+    val staleTimeoutMin by settings.staleTimeoutMin.collectAsStateWithLifecycle()
+    val keepManualPins by settings.keepManualPinsOnMap.collectAsStateWithLifecycle()
 
     Column(
         modifier = Modifier
@@ -66,6 +70,42 @@ fun SettingsScreen(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        Text(
+            "Stale Signals (Radar & Map)",
+            style = MaterialTheme.typography.titleLarge,
+            color = Color(0xFF00E5FF)
+        )
+        SettingToggleRow(
+            title = "Auto-clear stale signals",
+            subtitle = "Signals fade as they get older and disappear from the Radar and Map once they haven't been seen for the stale timeout. Saved signals, tags, plates and photos are never deleted.",
+            checked = autoClearStale,
+            onCheckedChange = { settings.setAutoClearStale(it) }
+        )
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Text("Stale signal timeout", style = MaterialTheme.typography.bodyLarge)
+            Text(
+                "How long a signal stays pinned after it was last seen. It starts fading halfway through.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(1, 2, 5, 10).forEach { m ->
+                    FilterChip(
+                        selected = staleTimeoutMin == m,
+                        onClick = { settings.setStaleTimeoutMin(m) },
+                        label = { Text("$m min") }
+                    )
+                }
+            }
+        }
+        SettingToggleRow(
+            title = "Keep manually tagged pins on Map",
+            subtitle = "Pins you labeled, categorized, grouped, or gave a plate or photo stay on the Map even when stale. Auto-tagged police signals still clear.",
+            checked = keepManualPins,
+            onCheckedChange = { settings.setKeepManualPinsOnMap(it) }
+        )
+        HorizontalDivider()
+
         Text(
             "Police Detection Mode",
             style = MaterialTheme.typography.titleLarge,
