@@ -37,7 +37,16 @@ data class SignalEntity(
     val linkConfidence: Int = 0,
     // v1.3.0 plate + photo attachment
     val licensePlate: String? = null,
-    val photoPath: String? = null
+    val photoPath: String? = null,
+    // v1.5.0 tracker detection, follow score, riding-along sweep
+    val trackerType: String? = null,
+    val trackerAway: Boolean? = null,
+    val trackerFingerprint: String? = null,
+    val followScore: Int = 0,
+    val followSummary: String? = null,
+    val followReasons: String? = null,
+    val ridingAlong: Boolean = false,
+    val baseline: Boolean = false
 ) {
     val isMarked: Boolean
         get() = !label.isNullOrBlank() || alert || tagGroup != null || manualCategory

@@ -171,6 +171,8 @@ fun SignalLabelDialog(
                     }) { Text("Get Directions") }
                 }
 
+                SignalBadges(signal, showReasons = true)
+
                 Text("Quick Tag Preset", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
                 Row(
                     modifier = Modifier

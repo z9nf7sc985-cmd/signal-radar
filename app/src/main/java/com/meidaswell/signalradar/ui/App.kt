@@ -34,6 +34,7 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -139,6 +140,9 @@ fun SignalRadarRoot(viewModel: MainViewModel = viewModel()) {
                         }
                     },
                     actions = {
+                        TextButton(onClick = { com.meidaswell.signalradar.scan.SurveillanceState.requestPanel() }) {
+                            Text("Sweep")
+                        }
                         Button(
                             onClick = {
                                 if (isScanning) {
@@ -269,6 +273,11 @@ fun SignalRadarRoot(viewModel: MainViewModel = viewModel()) {
                 }
             }
         }
+    }
+
+    val sweepPanelRequested by com.meidaswell.signalradar.scan.SurveillanceState.openPanel.collectAsStateWithLifecycle()
+    if (sweepPanelRequested) {
+        BaselineSweepDialog(viewModel) { com.meidaswell.signalradar.scan.SurveillanceState.panelShown() }
     }
 }
 

@@ -86,6 +86,27 @@ interface SignalDao {
     @Query("UPDATE signals SET estLat = NULL, estLon = NULL, weightSum = 0.0 WHERE id = :id")
     suspend fun clearLocation(id: String)
 
+    @Query("UPDATE signals SET trackerType = :type, trackerAway = :away, trackerFingerprint = COALESCE(:fingerprint, trackerFingerprint) WHERE id = :id")
+    suspend fun updateTracker(id: String, type: String?, away: Boolean?, fingerprint: String?)
+
+    @Query("UPDATE signals SET followScore = :score, followSummary = :summary, followReasons = :reasons WHERE id = :id")
+    suspend fun updateFollow(id: String, score: Int, summary: String?, reasons: String?)
+
+    @Query("UPDATE signals SET ridingAlong = :riding WHERE id = :id")
+    suspend fun setRidingAlong(id: String, riding: Boolean)
+
+    @Query("UPDATE signals SET baseline = 1 WHERE id IN (:ids)")
+    suspend fun markBaseline(ids: List<String>)
+
+    @Query("UPDATE signals SET baseline = 0")
+    suspend fun clearBaseline()
+
+    @Query("SELECT * FROM sightings WHERE signalId = :signalId ORDER BY timestamp ASC")
+    suspend fun sightingsForSignalOnce(signalId: String): List<SightingEntity>
+
+    @Query("SELECT * FROM signals WHERE trackerFingerprint = :fp")
+    suspend fun signalsWithFingerprint(fp: String): List<SignalEntity>
+
     @Query("SELECT COUNT(*) FROM signals")
     suspend fun count(): Int
 

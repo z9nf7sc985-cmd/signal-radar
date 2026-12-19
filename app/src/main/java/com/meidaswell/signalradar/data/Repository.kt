@@ -35,7 +35,8 @@ class Repository(private val db: AppDatabase) {
         serviceUuids: List<String> = emptyList(),
         bluetoothMajorClass: Int? = null,
         bluetoothDeviceClass: Int? = null,
-        emergencyOnly: Boolean = false
+        emergencyOnly: Boolean = false,
+        tracker: com.meidaswell.signalradar.classify.TrackerMatch? = null
     ): Boolean {
         val id = signalId(type, address)
         val now = System.currentTimeMillis()
@@ -159,6 +160,10 @@ class Repository(private val db: AppDatabase) {
                         categoryReason = newReason
                     )
                 )
+            }
+
+            if (tracker != null) {
+                db.signalDao().updateTracker(id, tracker.type, tracker.awayFromOwner, tracker.fingerprint)
             }
 
             val last = lastSightingAt[id] ?: 0L

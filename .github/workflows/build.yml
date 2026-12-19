@@ -37,26 +37,26 @@ jobs:
 
       - name: Package assets
         run: |
-          cp app/build/outputs/apk/release/app-release.apk SignalRadar-v1.4.1.apk
-          sha256sum SignalRadar-v1.4.1.apk | tee SignalRadar-v1.4.1.apk.sha256
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose SignalRadar-v1.4.1.apk | head -5
+          cp app/build/outputs/apk/release/app-release.apk SignalRadar-v1.5.0.apk
+          sha256sum SignalRadar-v1.5.0.apk | tee SignalRadar-v1.5.0.apk.sha256
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose SignalRadar-v1.5.0.apk | head -5
 
       - uses: actions/upload-artifact@v4
         with:
-          name: SignalRadar-v1.4.1
+          name: SignalRadar-v1.5.0
           path: |
-            SignalRadar-v1.4.1.apk
-            SignalRadar-v1.4.1.apk.sha256
+            SignalRadar-v1.5.0.apk
+            SignalRadar-v1.5.0.apk.sha256
 
-      - name: Create GitHub Release v1.4.1
+      - name: Create GitHub Release v1.5.0
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.4.1
-          name: Signal Radar v1.4.1
+          tag_name: v1.5.0
+          name: Signal Radar v1.5.0
           body_path: RELEASE_NOTES.md
           files: |
-            SignalRadar-v1.4.1.apk
-            SignalRadar-v1.4.1.apk.sha256
+            SignalRadar-v1.5.0.apk
+            SignalRadar-v1.5.0.apk.sha256
           fail_on_unmatched_files: true
           make_latest: true
         env:

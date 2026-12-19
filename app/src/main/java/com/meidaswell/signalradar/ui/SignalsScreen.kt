@@ -490,6 +490,8 @@ private fun SignalCard(
                 )
             }
 
+            SignalBadges(signal)
+
             val plate = signal.licensePlate?.takeIf { it.isNotBlank() }
             val photoThumb = remember(signal.photoPath, signal.lastSeen) {
                 com.meidaswell.signalradar.util.PhotoStore.loadThumbnail(signal.photoPath, 128)

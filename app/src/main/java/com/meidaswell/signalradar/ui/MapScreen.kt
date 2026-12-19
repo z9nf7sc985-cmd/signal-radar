@@ -570,6 +570,7 @@ fun MapScreen(viewModel: MainViewModel) {
                             (sel.licensePlate?.takeIf { it.isNotBlank() }?.let { " · PLATE: $it" } ?: ""),
                         color = Color(0xFFB0BEC5)
                     )
+                    SignalBadges(sel, showReasons = true)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Button(
                             enabled = lat != null && lon != null,

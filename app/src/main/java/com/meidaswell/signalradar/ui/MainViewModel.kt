@@ -103,6 +103,62 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    // ---- v1.5.0 Baseline & Sweep, tail test, incident log ----
+    fun saveBaseline() {
+        viewModelScope.launch {
+            val now = System.currentTimeMillis()
+            val live = com.meidaswell.signalradar.scan.LiveState.signals.value
+            val ids = repository.signalDao.allSignalsOnce()
+                .filter { now - it.lastSeen <= 3 * 60_000L || (live[it.id]?.let { l -> now - l.lastSeen <= 3 * 60_000L } == true) }
+                .map { it.id }
+            repository.signalDao.clearBaseline()
+            if (ids.isNotEmpty()) repository.signalDao.markBaseline(ids)
+            val st = com.meidaswell.signalradar.scan.SurveillanceState
+            st.setSweep(st.sweep.value.copy(baselineSavedAt = now, baselineCount = ids.size))
+            Toast.makeText(getApplication(), "Baseline saved: " + ids.size + " nearby devices", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    fun startSweep() {
+        val st = com.meidaswell.signalradar.scan.SurveillanceState
+        st.sweepEngine.start(System.currentTimeMillis())
+        st.setSweep(st.sweep.value.copy(active = true, startedAt = st.sweepEngine.startedAt, hits = emptyList()))
+    }
+
+    fun stopSweep() {
+        val st = com.meidaswell.signalradar.scan.SurveillanceState
+        st.sweepEngine.stop()
+        st.setSweep(st.sweep.value.copy(active = false))
+    }
+
+    fun clearRidingAlong() {
+        viewModelScope.launch {
+            for (s in repository.signalDao.allSignalsOnce()) if (s.ridingAlong) repository.signalDao.setRidingAlong(s.id, false)
+        }
+    }
+
+    fun startTailTest() {
+        com.meidaswell.signalradar.scan.SurveillanceState.setTail(
+            com.meidaswell.signalradar.scan.TailTestStatus(active = true, startedAt = System.currentTimeMillis(),
+                instruction = "Drive normally, then make a normal turn (or a loop / U-turn).")
+        )
+    }
+
+    fun stopTailTest() {
+        com.meidaswell.signalradar.scan.SurveillanceState.setTail(com.meidaswell.signalradar.scan.TailTestStatus())
+    }
+
+    fun exportIncidentLog() {
+        viewModelScope.launch {
+            try {
+                val uris = com.meidaswell.signalradar.export.IncidentExporter.export(getApplication(), repository)
+                com.meidaswell.signalradar.export.IncidentExporter.share(getApplication(), uris)
+            } catch (e: Exception) {
+                Toast.makeText(getApplication(), "Incident export failed: " + e.message, Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
     companion object {
         /**
          * Estimated distance in meters:

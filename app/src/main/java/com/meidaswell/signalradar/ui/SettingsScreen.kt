@@ -345,6 +345,27 @@ fun SettingsScreen(
             Text("Export CSV")
         }
 
+        HorizontalDivider()
+        Text(
+            "Baseline, Sweep & Tail Check",
+            style = MaterialTheme.typography.titleLarge,
+            color = Color(0xFF00E5FF)
+        )
+        Text(
+            "Save a baseline of known devices, run a \"Riding With You\" sweep while driving, or run a guided \"Check for a tail\" turn/loop test. The Sweep button in the top bar opens the same panel.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        OutlinedButton(
+            onClick = { com.meidaswell.signalradar.scan.SurveillanceState.requestPanel() },
+            modifier = Modifier.fillMaxWidth()
+        ) { Text("Open Baseline & Sweep") }
+
+        OutlinedButton(
+            onClick = { viewModel.exportIncidentLog() },
+            modifier = Modifier.fillMaxWidth()
+        ) { Text("Export Incident Log (CSV + JSON)") }
+
         OutlinedButton(
             onClick = { confirmClear = true },
             modifier = Modifier.fillMaxWidth()

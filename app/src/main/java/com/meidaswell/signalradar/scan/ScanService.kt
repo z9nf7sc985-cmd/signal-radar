@@ -294,6 +294,21 @@ class ScanService : LifecycleService() {
             ?.mapNotNull { it?.uuid?.toString()?.uppercase() }
             ?: emptyList()
 
+        // v1.5.0: full advertisement inspection for tracker signatures
+        val tracker = try {
+            val mfrMap = HashMap<Int, ByteArray>()
+            if (mfrSparse != null) for (i in 0 until mfrSparse.size()) mfrMap[mfrSparse.keyAt(i)] = mfrSparse.valueAt(i)
+            val svcMap = HashMap<Int, ByteArray>()
+            scanRecord?.serviceData?.forEach { (uuid, bytes) ->
+                val s16 = com.meidaswell.signalradar.classify.TrackerDetector.shortUuid(uuid.uuid.toString())
+                if (s16 != null && bytes != null) svcMap[s16] = bytes
+            }
+            val uuidSet = serviceUuids.mapNotNull { com.meidaswell.signalradar.classify.TrackerDetector.shortUuid(it) }.toSet()
+            com.meidaswell.signalradar.classify.TrackerDetector.detect(mfrMap, svcMap, uuidSet)
+        } catch (e: Exception) {
+            null
+        }
+
         val btClass = try {
             device.bluetoothClass
         } catch (_: SecurityException) {
@@ -328,7 +343,8 @@ class ScanService : LifecycleService() {
                     serviceUuids = serviceUuids,
                     bluetoothMajorClass = majorClass,
                     bluetoothDeviceClass = deviceClass,
-                    emergencyOnly = emergencyOnly
+                    emergencyOnly = emergencyOnly,
+                    tracker = tracker
                 )
                 if (emergencyOnly && recorded) {
                     LiveState.markSeen(id, rssi)

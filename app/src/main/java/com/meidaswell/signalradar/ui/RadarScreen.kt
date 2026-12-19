@@ -510,7 +510,10 @@ fun RadarScreen(viewModel: MainViewModel) {
                     // Draw label for emergency, marked, or close strong live signals
                     val showText = signal.isEmergency || signal.isMarked || (isLive && (liveHit?.rssi ?: -99) >= -68)
                     if (showText) {
-                        val text = (signal.label ?: signal.emergencySubtag ?: signal.name ?: signal.address.takeLast(5)).take(16)
+                        val text = (signal.label ?: signal.emergencySubtag ?: signal.name ?: signal.address.takeLast(5)).take(16) +
+                            (if (signal.trackerType != null) (if (signal.trackerAway == true) " [TRACKER AWAY]" else " [TRACKER]") else "") +
+                            (if (signal.followScore >= 60 && !signal.isPersonal) " [Follow " + signal.followScore + "]" else "") +
+                            (if (signal.ridingAlong && signal.trackerType == null) " [RIDING ALONG]" else "")
                         drawContext.canvas.nativeCanvas.drawText(
                             text,
                             px,

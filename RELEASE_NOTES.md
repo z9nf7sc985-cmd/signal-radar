@@ -1,48 +1,35 @@
-# Signal Radar v1.4.1
+# Signal Radar v1.5.0
 
-Installs over v1.4.0 / v1.3.0 / v1.2.0 / v1.1.0 / v1.0.0 (same package, same signing key). No database change (DB version 3), so saved signals, labels, plates and photos are kept.
+Installs over v1.4.1 and earlier (same package, same signing key). Database upgrade 3 → 4 only adds new columns (tracker type, away-from-owner, tracker fingerprint, follow score, riding-along and baseline flags), so saved signals, labels, tags, plates and photos are kept.
 
-**Download:** `SignalRadar-v1.4.1.apk` (versionCode 6, Android 8.0+).
+**Download:** `SignalRadar-v1.5.0.apk` (versionCode 7, Android 8.0+).
 
-### New: Auto-fade & auto-clear stale signals
-Leftover signals that dropped off no longer clutter the Radar and Map, so active police hits stand out.
+### 1. Bluetooth tracker detection (service data + away-from-owner)
+- BLE scanning now reads the full advertisement: all manufacturer data and all service data.
+- Recognized trackers:
+  - **Apple AirTag / Find My:** Apple manufacturer data, Find My frame (type 0x12, length 0x19). Away from owner when the status "maintained" bit (owner connected recently) is clear. Key bytes are kept as a short-term fingerprint so the tag stays trackable across MAC rotation.
+  - **Samsung SmartTag:** 0xFD5A (0xFD59 = unconfigured).
+  - **Tile:** 0xFEED / 0xFEEC. **Chipolo:** 0xFE33. **Pebblebee:** 0xFCE2.
+  - **Google Find My Device network:** 0xFEAA, frame 0x41 = away from owner, 0x40 = near owner. Google Fast Pair (0xFE2C, earbuds/phones) is not treated as a tracker.
+  - **DULT unwanted-tracker standard:** 0xFCB2, away from owner when the near-owner bit is clear.
+- Tracker type and an **AWAY FROM OWNER** badge show on the Signals list, the Radar labels, the Map pin card and the tag dialog.
+- Follow scoring combines sightings from different MAC addresses that share the same tracker fingerprint.
 
-**Settings › Stale Signals (Radar & Map)**
-- **Auto-clear stale signals** (default ON): signals disappear from the Radar and Map once they haven't been seen for the stale timeout.
-- **Stale signal timeout**: 1 min, **2 min** (default), 5 min or 10 min.
-- **Keep manually tagged pins on Map** (default ON): pins you labeled, categorized, grouped, or gave a plate or photo stay on the Map even when stale. Police signals tagged automatically by Police Detection Mode still clear unless you renamed them.
+### 2. Baseline & "Riding With You" sweep
+- Open the panel with the **Sweep** button in the top bar or **Settings › Open Baseline & Sweep**.
+- **Save Baseline** marks devices seen in the last 3 minutes as known. Anything tagged Personal is always treated as known.
+- **Start / Stop Sweep:** flags any non-baseline Bluetooth or Wi-Fi signal that stays present across at least 0.5 km of travel and at least 2 stops or turns. A signal that disappears for more than 90 s starts over.
+- Flagged signals are labeled **"Unknown device riding along"**, or with the tracker type and away-from-owner status when a verified tracker signature matches.
 
-**Radar**
-- A signal stays at full opacity for the first half of the timeout, then fades smoothly down to about 25% opacity by the timeout.
-- With Auto-clear ON, it disappears from the Radar once past the timeout. With Auto-clear OFF, old signals stay on the Radar at 25% opacity.
-- The Radar clock refreshes every 2 seconds, so fading and clearing happen on time even when no new scan arrives.
+### 3. Follow / Tail score and "Check for a tail"
+- Each signal gets a 0–100 Follow Score from its GPS sighting history. It rises when the signal is seen at distinct places 400 m or more apart, after turns of 60° or more, after a U-turn or loop, before and after a stop, and across separate days or trips.
+- It is capped low for Personal-tagged devices, for stationary signals (seen only around one spot while you move), and for signals seen only along one straight shared stretch of road.
+- Badge with plain-English summary, e.g. "Follow 78 — seen after 3 turns, 2.1 km, 2 days", plus the reasons, on the Signals list, tag dialog and Map pin card (shown from 40; highlighted from 60).
+- **Check for a tail:** notes the signals around you, guides you through two normal turns or a loop, and lists which signals stayed with you.
 
-**Map**
-- Same fade, and with Auto-clear ON the same hiding of stale pins, except: pins you tagged yourself stay if "Keep manually tagged pins on Map" is on, and the signal you're navigating to is never hidden.
-- New chip next to Search: **Active** (only recent pins, plus kept manual pins) or **All history** (every logged pin, stale ones faded). While showing All history, a **Clear stale** chip switches back to Active in one tap.
-- The map refreshes every 2 seconds so pins fade and disappear on time.
+### 4. PI field-notes incident log export (CSV + JSON)
+- **Settings › Export Incident Log (CSV + JSON)** shares both files through the Android share sheet, fully offline.
+- Includes signals with Follow Score 60+, Riding With You hits, tracker hits and Police/scanner hits.
+- Observed facts (times with timezone offset, GPS sightings where it reappeared, RSSI, saved label, plate, notes, photo SHA-256) are kept separate from app-computed values (tracker type, follow score and reasons, riding-along, category). Direction of travel is estimated from consecutive GPS sightings.
 
-**Signals list**
-- New **Active only** chip hides signals not seen within the stale timeout (live signals always show).
-
-**Database safety:** auto-clear only changes what is drawn. Nothing is deleted from the database; older signals stay in the Signals list and history.
-
-### Changed: Cradlepoint and other generic fleet routers are neutral (Police Detection Mode)
-- A **solo Cradlepoint** (Cradlepoint hardware address, `Cradlepoint`, `IBR...`, `CP-...`) or similar generic fleet router (Sierra Wireless / AirLink, Peplink / Pepwave, FirstNet) is treated as a neutral **Fleet / General Emergency** signal, not police. Fire, EMS, utility vans and commercial fleets use these routers too.
-- On its own it scores at most **45%** police confidence, below the lowest Police Detection Mode threshold (60%), so it never triggers police detections, approach beeps or police auto-tagging by itself.
-- It is raised to police (85%) only when corroborated by:
-  1. a **police device seen with it**: a saved correlation link (60%+ link confidence, which needs the strict repeated co-sighting rule) to a police device, or a police device live at the same moment at a similar signal strength (within 12 dBm), such as Axon, WatchGuard, Motorola APX, Stalker/Kustom radar or a Toughbook / Getac;
-  2. an **explicit law-enforcement name** of its own, such as POLICE, SHERIFF, CHP, RPD, SCSO, PATROL or K9 (RPD, SCSO and K9 are newly recognized);
-  3. your own **manual Police tag**.
-- Toughbook / Getac MDTs keep their previous scoring.
-
-### New: Self-Audit / Auto-Review (Settings › Self-Audit / Auto-Review)
-- **Auto-review & self-audit** toggle (default ON), a **Run Self-Audit Now** button, and a **Last Audit Report** showing when it last ran, how many signals were checked, how many were reclassified, how many auto-tagged Police were demoted, and how many broken links / bad entries were fixed, or "All clean".
-- Runs on app launch and every 10 minutes while the app is active (when enabled), fully offline on the saved database.
-- **Rule re-verification:** re-checks signals you didn't categorize yourself against the current classifier, fixing Building / Facility false positives, and demotes solo Cradlepoint / generic fleet routers that were auto-tagged as Police back to neutral Fleet.
-- **Stationary check:** an auto-tagged Police signal seen at the same spot (within ~25 m) across more than 30 minutes is treated as a fixed building / utility router and downgraded; it won't be auto-tagged again.
-- **Data hygiene:** clears broken correlation links (parent missing, or parent no longer a police device), clears invalid (0.0, 0.0) GPS locations, and clears photo paths whose file no longer exists.
-- Never overwrites your manual tags, notes, license plates or valid vehicle photos, and never deletes signals.
-
-### From v1.4.0
-Get Directions (signal pins, address search, long-press pin, and from the tag dialog on the Signals list / Radar), in-app Navigation Mode with turn-by-turn banner, rerouting and offline direct guidance, and Direction-of-Travel Filtering in Police Detection Mode.
+All tracker, follow, sweep and tail results are app estimates, not proof that a device is following you.
