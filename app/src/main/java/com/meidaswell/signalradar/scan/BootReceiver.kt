@@ -12,6 +12,13 @@ class BootReceiver : BroadcastReceiver() {
         val action = intent?.action ?: return
         if (action !in BOOT_ACTIONS) return
         try {
+            // v1.6.1: never start scanning before the user unlocks. ScanService and the app's
+            // Application read credential-encrypted settings and the Room DB, which are locked then.
+            // BOOT_COMPLETED is delivered after unlock and starts scanning.
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.N) {
+                val um = context.getSystemService(Context.USER_SERVICE) as? android.os.UserManager
+                if (um != null && !um.isUserUnlocked) return
+            }
             if (!autoStartEnabled(context, action)) return
             val start = Intent(context, ScanService::class.java).setAction(ScanService.ACTION_START)
             ContextCompat.startForegroundService(context, start)

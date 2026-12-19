@@ -82,7 +82,11 @@ object IncidentExporter {
         listOf(FileProvider.getUriForFile(context, authority, csv), FileProvider.getUriForFile(context, authority, json))
     }
 
-    /** Direction of travel estimated from consecutive GPS sightings >= 15 m apart. */
+    /**
+     * v1.6.1: direction of travel uses the GPS bearing stored with the sighting when available.
+     * Older sightings (before v1.6.1) fall back to the bearing estimated from consecutive GPS
+     * sightings >= 15 m apart.
+     */
     private fun withHeadings(list: List<SightingEntity>): List<IncidentSighting> {
         val sorted = list.sortedBy { it.timestamp }
         var lastHeading: Float? = null
@@ -97,7 +101,7 @@ object IncidentExporter {
             } else if (a == null && s.lat != null) {
                 anchor = s
             }
-            IncidentSighting(s.timestamp, s.lat, s.lon, s.rssi, lastHeading)
+            IncidentSighting(s.timestamp, s.lat, s.lon, s.rssi, s.headingDeg ?: lastHeading)
         }
     }
 

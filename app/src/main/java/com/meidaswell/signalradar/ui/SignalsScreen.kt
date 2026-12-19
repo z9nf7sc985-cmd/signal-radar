@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Card
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -361,6 +362,10 @@ fun SignalsScreen(
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.primary
             )
+            // v1.6.1: quick incident-log export from the Signals screen
+            TextButton(onClick = { viewModel.exportIncidentLog() }) {
+                Text("Export", fontWeight = FontWeight.Bold)
+            }
         }
 
         Spacer(modifier = Modifier.height(4.dp))

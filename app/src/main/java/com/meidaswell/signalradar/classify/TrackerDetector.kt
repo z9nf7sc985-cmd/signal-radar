@@ -94,6 +94,7 @@ object TrackerDetector {
     }
 
     /** SmartTag service data: not publicly specified for owner state; left unknown. */
+    @Suppress("UNUSED_PARAMETER")
     private fun samsungAway(d: ByteArray): Boolean? = null
 
     /** Extract the 16-bit UUID from a full Bluetooth UUID string like 0000FD5A-0000-1000-8000-00805F9B34FB. */

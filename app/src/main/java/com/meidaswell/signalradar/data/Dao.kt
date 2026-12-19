@@ -62,6 +62,30 @@ interface SignalDao {
         tagGroup: String?
     )
 
+    /** v1.6.1: scan-owned columns only, so concurrent user edits (label, notes, plate, photo...) are kept. */
+    @Query(
+        "UPDATE signals SET name = :name, manufacturer = :manufacturer, randomized = :randomized, " +
+            "lastSeen = :lastSeen, lastRssi = :lastRssi, maxRssi = :maxRssi, seenCount = :seenCount, " +
+            "estLat = :estLat, estLon = :estLon, weightSum = :weightSum, color = :color, " +
+            "category = :category, categoryReason = :categoryReason WHERE id = :id"
+    )
+    suspend fun updateScanFields(
+        id: String,
+        name: String?,
+        manufacturer: String?,
+        randomized: Boolean,
+        lastSeen: Long,
+        lastRssi: Int,
+        maxRssi: Int,
+        seenCount: Int,
+        estLat: Double?,
+        estLon: Double?,
+        weightSum: Double,
+        color: Int,
+        category: String,
+        categoryReason: String?
+    )
+
     @Query("UPDATE signals SET lastAlertAt = :ts WHERE id = :id")
     suspend fun setLastAlertAt(id: String, ts: Long)
 

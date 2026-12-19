@@ -146,7 +146,14 @@ fun SignalRadarRoot(viewModel: MainViewModel = viewModel()) {
                         Button(
                             onClick = {
                                 if (isScanning) {
-                                    context.stopService(Intent(context, ScanService::class.java))
+                                    // v1.6.1: go through ACTION_STOP so "scan wanted" is cleared and the
+                                    // watchdog does not restart scanning the user stopped.
+                                    try {
+                                        context.startService(Intent(context, ScanService::class.java).setAction(ScanService.ACTION_STOP))
+                                    } catch (e: Exception) {
+                                        context.stopService(Intent(context, ScanService::class.java))
+                                    }
+                                    com.meidaswell.signalradar.scan.ScanWatchdog.setScanWanted(context, false)
                                 } else {
                                     val intent = Intent(context, ScanService::class.java)
                                         .setAction(ScanService.ACTION_START)

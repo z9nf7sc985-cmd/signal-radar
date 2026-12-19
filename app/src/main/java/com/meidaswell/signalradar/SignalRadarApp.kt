@@ -18,12 +18,49 @@ import org.osmdroid.config.Configuration
 class SignalRadarApp : Application() {
     override fun onCreate() {
         super.onCreate()
-        Configuration.getInstance().userAgentValue = BuildConfig.APPLICATION_ID
-        Configuration.getInstance().load(this, getSharedPreferences("osmdroid", Context.MODE_PRIVATE))
-        createNotificationChannels()
-        reclassifyIfUpgraded()
-        startSelfAudit()
-        com.meidaswell.signalradar.scan.ScanWatchdog.schedule(this)
+        // v1.6.1: Direct Boot. BootReceiver is directBootAware, so before the first unlock the process
+        // can start while credential-encrypted storage (settings prefs, Room DB) is unavailable.
+        if (!isUserUnlocked()) {
+            // Defer startup work until the user unlocks (the process may stay alive after unlock).
+            try {
+                val r = object : android.content.BroadcastReceiver() {
+                    override fun onReceive(c: Context?, i: android.content.Intent?) {
+                        try { unregisterReceiver(this) } catch (_: Exception) {}
+                        initAfterUnlock()
+                    }
+                }
+                androidx.core.content.ContextCompat.registerReceiver(
+                    this, r, android.content.IntentFilter(android.content.Intent.ACTION_USER_UNLOCKED),
+                    androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED
+                )
+            } catch (e: Exception) {
+                android.util.Log.w("SignalRadarApp", "Waiting for unlock failed", e)
+            }
+            return
+        }
+        initAfterUnlock()
+    }
+
+    private fun initAfterUnlock() {
+        try {
+            Configuration.getInstance().userAgentValue = BuildConfig.APPLICATION_ID
+            Configuration.getInstance().load(this, getSharedPreferences("osmdroid", Context.MODE_PRIVATE))
+            createNotificationChannels()
+            reclassifyIfUpgraded()
+            startSelfAudit()
+            com.meidaswell.signalradar.scan.ScanWatchdog.schedule(this)
+        } catch (e: Exception) {
+            android.util.Log.w("SignalRadarApp", "Startup init failed", e)
+        }
+    }
+
+    private fun isUserUnlocked(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return true
+        return try {
+            (getSystemService(Context.USER_SERVICE) as? android.os.UserManager)?.isUserUnlocked ?: true
+        } catch (e: Exception) {
+            true
+        }
     }
 
     /** v1.4.1: self-audit on launch and every 10 minutes while the app process is active, when enabled. */

@@ -66,7 +66,9 @@ data class SightingEntity(
     val timestamp: Long,
     val lat: Double? = null,
     val lon: Double? = null,
-    val accuracy: Float? = null
+    val accuracy: Float? = null,
+    // v1.6.1: GPS direction of travel (degrees) when the sighting was recorded, if known
+    val headingDeg: Float? = null
 )
 
 fun manufacturerName(id: Int): String = DeviceClassifier.manufacturerLabel(id)

@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -440,7 +441,11 @@ fun MapScreen(viewModel: MainViewModel) {
                 .padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-          Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          // v1.6.1: scrollable so the chips never overlap or clip on a narrow S9+ portrait screen
+          Row(
+              modifier = Modifier.horizontalScroll(rememberScrollState()),
+              horizontalArrangement = Arrangement.spacedBy(8.dp)
+          ) {
             FilterChip(
                 selected = emergencyOnly,
                 onClick = { viewModel.settings.setEmergencyOnlyMode(!emergencyOnly) },
@@ -678,12 +683,12 @@ fun MapScreen(viewModel: MainViewModel) {
                 colors = CardDefaults.cardColors(containerColor = Color(0xF20E141B))
             ) {
                 Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    val remaining = if (r != null && r.distanceMeters > 0 && straight != null) {
-                        // rough remaining: route fraction by progress along route is complex; use route distance scaled by straight-line ratio capped
-                        val totalStraightStart = r.points.firstOrNull()?.let { Geo.distance(it.lat, it.lon, dest.lat, dest.lon).toDouble() } ?: straight
-                        if (totalStraightStart > 50) (r.distanceMeters * (straight / totalStraightStart)).coerceAtMost(r.distanceMeters * 1.5) else straight
-                    } else straight
-                    val etaSec = if (r != null && r.distanceMeters > 0 && remaining != null) r.durationSeconds * (remaining / r.distanceMeters) else null
+                    // v1.6.1: remaining distance/ETA from the route polyline ahead of the current position
+                    val progress = if (r != null && loc != null && r.points.size >= 2) {
+                        com.meidaswell.signalradar.nav.RouteProgress.remaining(r.points, loc.latitude, loc.longitude, r.distanceMeters, r.durationSeconds)
+                    } else null
+                    val remaining = progress?.remainingMeters ?: straight
+                    val etaSec = if (progress != null && r != null && r.durationSeconds > 0) progress.remainingSeconds else null
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(etaSec?.let { OsrmRouter.formatMinutes(it) } ?: "--", color = Color(0xFF39FF14), fontWeight = FontWeight.Bold, fontSize = 20.sp)
                         Text(remaining?.let { OsrmRouter.formatMiles(it) } ?: "--", color = Color.White, fontSize = 18.sp)

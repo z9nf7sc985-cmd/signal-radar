@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -85,12 +86,19 @@ fun BaselineSweepDialog(viewModel: MainViewModel, onDismiss: () -> Unit) {
             ) {
                 Text("Baseline & Sweep", fontWeight = FontWeight.Bold, color = Color(0xFF00E5FF))
                 Text(
-                    "Save Baseline while parked or at home to mark the devices around you (and anything tagged Personal) as known. " +
+                    "Replace Baseline while parked or at home to mark the devices around you (and anything tagged Personal) as known. " +
                         "Then Start Sweep while driving: any other Bluetooth or Wi-Fi signal that stays with you for at least 0.5 km and 2 stops or turns is flagged.",
                     style = MaterialTheme.typography.bodySmall
                 )
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(onClick = { viewModel.saveBaseline() }) { Text("Replace Baseline") }
+                    OutlinedButton(onClick = { viewModel.addToBaseline() }) { Text("Add to Baseline") }
+                    TextButton(onClick = { viewModel.clearBaseline() }) { Text("Clear Baseline") }
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { viewModel.saveBaseline() }) { Text("Save Baseline") }
                     if (!sweep.active) Button(onClick = { viewModel.startSweep() }) { Text("Start Sweep") }
                     else Button(onClick = { viewModel.stopSweep() }) { Text("Stop Sweep") }
                 }

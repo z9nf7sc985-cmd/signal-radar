@@ -18,6 +18,11 @@ object LocationTracker {
     private val _bearing = MutableStateFlow(0f)
     val bearing: StateFlow<Float> = _bearing.asStateFlow()
 
+    /** v1.6.1: true once a heading came from GPS or from movement between fixes (not the 0 = unknown default). */
+    @Volatile
+    var bearingKnown: Boolean = false
+        private set
+
     private var previousFix: Location? = null
     private var bearingAnchor: Location? = null
 
@@ -36,6 +41,7 @@ object LocationTracker {
         val anchor = bearingAnchor
         if (loc.hasBearing() && speed > 2f) {
             _bearing.value = Geo.normalizeAngle(loc.bearing)
+            bearingKnown = true
             bearingAnchor = loc
         } else if (anchor == null) {
             bearingAnchor = loc
@@ -43,6 +49,7 @@ object LocationTracker {
             val moved = anchor.distanceTo(loc)
             if (moved >= 15f) {
                 _bearing.value = Geo.bearing(anchor.latitude, anchor.longitude, loc.latitude, loc.longitude)
+                bearingKnown = true
                 bearingAnchor = loc
             }
         }
@@ -57,5 +64,6 @@ object LocationTracker {
         _bearing.value = 0f
         previousFix = null
         bearingAnchor = null
+        bearingKnown = false
     }
 }

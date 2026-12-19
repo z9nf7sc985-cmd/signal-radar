@@ -121,23 +121,29 @@ object FollowScore {
         else if (trips >= 2) { score += 10; reasons.add("seen on $trips separate trips") }
 
         // Suppression
+        var stationary = false
+        var smallArea = false
         if (extent < 150.0 && pathLen >= 500.0) {
-            score = minOf(score, 10); reasons.add("fixed spot while you moved around (stationary)")
+            score = minOf(score, 10); reasons.add("fixed spot while you moved around (stationary)"); stationary = true
         } else if (extent < 300.0) {
-            score = minOf(score, 20); reasons.add("only seen within one small area")
+            score = minOf(score, 20); reasons.add("only seen within one small area"); smallArea = true
         }
         if (turns == 0 && uturns == 0 && !loop && days < 2 && trips < 2) {
             score = minOf(score, 30); reasons.add("only along one shared stretch of road")
         }
         score = score.coerceIn(0, 100)
 
-        val km = extent / 1000.0
-        val parts = mutableListOf<String>()
-        if (turns > 0) parts.add("$turns turn" + (if (turns == 1) "" else "s"))
-        parts.add(String.format(Locale.US, "%.1f km", km))
-        if (days >= 2) parts.add("$days days")
-        val summary = "Follow $score — " + (if (parts.isEmpty()) "" else "seen after ".takeIf { turns > 0 }.orEmpty() + parts.joinToString(", ")) +
-            (if (personal) "" else "")
-        return FollowResult(score, reasons, summary.replace("seen after seen after", "seen after"))
+        val km = String.format(Locale.US, "%.1f km", extent / 1000.0)
+        val summary = if (stationary || smallArea) {
+            // v1.6.1: a signal capped low as stationary must not read "seen after N turns"
+            "Follow $score — " + (if (stationary) "stationary (fixed spot)" else "only seen in one small area") + ", " + km
+        } else {
+            val parts = mutableListOf<String>()
+            if (turns > 0) parts.add("seen after $turns turn" + (if (turns == 1) "" else "s"))
+            parts.add(km)
+            if (days >= 2) parts.add("$days days")
+            "Follow $score — " + parts.joinToString(", ")
+        }
+        return FollowResult(score, reasons, summary)
     }
 }

@@ -14,8 +14,10 @@ class Repository(private val db: AppDatabase) {
     val signalDao: SignalDao get() = db.signalDao()
     val sightingDao: SightingDao get() = db.sightingDao()
 
-    private val mutex = Mutex()
-    private val lastSightingAt = mutableMapOf<String, Long>()
+    // v1.6.1: one process-wide lock. ScanService, the UI and the app's self-audit/prune each create
+    // their own Repository, so a per-instance lock did not serialize their writes.
+    private val mutex get() = sharedMutex
+    private val lastSightingAt get() = sharedLastSightingAt
 
     fun allSignals(): Flow<List<SignalEntity>> = db.signalDao().allSignals()
     fun signalsByRssi(): Flow<List<SignalEntity>> = db.signalDao().signalsByRssi()
@@ -143,8 +145,11 @@ class Repository(private val db: AppDatabase) {
                     }
                 }
 
-                db.signalDao().upsert(
-                    existing.copy(
+                // v1.6.1: update only scan-owned columns. A full-row upsert of the earlier snapshot
+                // could overwrite a label, notes, plate, photo, link, follow score or baseline flag
+                // saved by the user or another loop in between.
+                db.signalDao().updateScanFields(
+                        id = id,
                         name = existing.name ?: cleanName,
                         manufacturer = existing.manufacturer ?: cleanMfr,
                         randomized = isRandomized,
@@ -159,7 +164,6 @@ class Repository(private val db: AppDatabase) {
                         category = newCategory,
                         categoryReason = newReason
                     )
-                )
             }
 
             if (tracker != null) {
@@ -176,7 +180,9 @@ class Repository(private val db: AppDatabase) {
                         timestamp = now,
                         lat = location?.latitude,
                         lon = location?.longitude,
-                        accuracy = if (location != null && location.hasAccuracy()) location.accuracy else null
+                        accuracy = if (location != null && location.hasAccuracy()) location.accuracy else null,
+                        headingDeg = if (location != null && com.meidaswell.signalradar.scan.LocationTracker.bearingKnown)
+                            com.meidaswell.signalradar.scan.LocationTracker.bearing.value else null
                     )
                 )
             }
@@ -272,6 +278,9 @@ class Repository(private val db: AppDatabase) {
     }
 
     companion object {
+        private val sharedMutex = Mutex()
+        private val sharedLastSightingAt = java.util.Collections.synchronizedMap(mutableMapOf<String, Long>())
+
         fun signalId(type: String, address: String): String {
             return if (type == "BLE") {
                 "BLE:${address.uppercase()}"

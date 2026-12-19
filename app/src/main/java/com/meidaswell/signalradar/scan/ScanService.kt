@@ -85,6 +85,7 @@ class ScanService : LifecycleService() {
         super.onStartCommand(intent, flags, startId)
         if (intent?.action == ACTION_STOP) {
             prefsScanWanted(false)
+            ScanWatchdog.setScanPaused(this, false)
             stopEverything()
             stopSelf()
             return START_NOT_STICKY
@@ -97,6 +98,14 @@ class ScanService : LifecycleService() {
         if (intent?.action == ACTION_RESUME) {
             pausedScanning = false
             PowerStatus.setPaused(false)
+            ScanWatchdog.setScanPaused(this, false)
+        } else if (intent?.action == ACTION_START) {
+            // explicit start (user, boot, watchdog): clear any old pause
+            if (!pausedScanning) ScanWatchdog.setScanPaused(this, false)
+        } else if (!scanningStarted && ScanWatchdog.scanPaused(this)) {
+            // v1.6.1: system restart (START_STICKY, null intent) after the user paused: stay paused
+            pausedScanning = true
+            PowerStatus.setPaused(true)
         }
         prefsScanWanted(true)
 
@@ -171,8 +180,6 @@ class ScanService : LifecycleService() {
             Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        val now = System.currentTimeMillis()
-        val live = LiveState.signals.value
         val mode = if (paused) "Paused" else PowerStatus.mode.value.label
         val temp = PowerStatus.tempC.value
         val police = LiveState.policeDetections.value.size
@@ -305,6 +312,8 @@ class ScanService : LifecycleService() {
         if (scanner != null && callback != null) {
             try {
                 scanner.stopScan(callback)
+            } catch (e: SecurityException) {
+                Log.w(TAG, "BLE stop denied", e)
             } catch (e: Exception) {
                 Log.w(TAG, "BLE stop failed", e)
             }
@@ -472,6 +481,7 @@ class ScanService : LifecycleService() {
             return
         }
         if (results == null) return
+        if (pausedScanning) return
 
         serviceScope.launch {
             for (scanResult in results) {
@@ -507,6 +517,7 @@ class ScanService : LifecycleService() {
 
     // -------------------- Location --------------------
 
+    @android.annotation.SuppressLint("MissingPermission") // guarded by hasLocationPermission()
     private fun applyLocationRate(pulse: Boolean) {
         if (pulse == locationPulse) return
         val listener = locationListener ?: return
@@ -514,10 +525,12 @@ class ScanService : LifecycleService() {
         locationPulse = pulse
         try { lm.removeUpdates(listener) } catch (_: Exception) {}
         val interval = if (pulse) 15_000L else 2_000L
-        try { lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, interval, 0f, listener, Looper.getMainLooper()) } catch (_: Exception) {}
-        try { lm.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, interval, 0f, listener, Looper.getMainLooper()) } catch (_: Exception) {}
+        if (!hasLocationPermission()) return
+        try { lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, interval, 0f, listener, Looper.getMainLooper()) } catch (_: SecurityException) {} catch (_: Exception) {}
+        try { lm.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, interval, 0f, listener, Looper.getMainLooper()) } catch (_: SecurityException) {} catch (_: Exception) {}
     }
 
+    @android.annotation.SuppressLint("MissingPermission") // guarded by hasLocationPermission()
     private fun startLocationUpdates() {
         if (!hasLocationPermission()) {
             Log.w(TAG, "No location permission; skipping location updates")
@@ -558,6 +571,7 @@ class ScanService : LifecycleService() {
         }
 
         try {
+            if (!hasLocationPermission()) return
             val last = lm.getLastKnownLocation(LocationManager.GPS_PROVIDER)
                 ?: lm.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
             if (last != null) LocationTracker.onLocation(last)
@@ -758,6 +772,8 @@ class ScanService : LifecycleService() {
      * (within 12 dBm). Explicit law-enforcement names and manual Police tags are already handled
      * by PoliceDetectionEngine.assess before the fleet check.
      */
+    private val fleetCoSightings = com.meidaswell.signalradar.classify.FleetCoSightings()
+
     private suspend fun fleetCorroboration(s: com.meidaswell.signalradar.data.SignalEntity, liveIds: Set<String>): String? {
         val engine = com.meidaswell.signalradar.classify.PoliceDetectionEngine
         val parentId = s.linkedParentId
@@ -767,17 +783,23 @@ class ScanService : LifecycleService() {
                 return "linked " + (parent.label ?: parent.name ?: parent.address)
             }
         }
+        // v1.6.1: live proximity alone needs >= 2 close co-sightings >= 8 s apart (within 12 dBm)
         val live = LiveState.signals.value
+        val fleetLive = live[s.id]
+        val fleetRssi = fleetLive?.rssi ?: s.lastRssi
+        val policeNear = ArrayList<Pair<String, Int>>()
+        val names = HashMap<String, String>()
         for (otherId in liveIds) {
             if (otherId == s.id) continue
             val otherLive = live[otherId] ?: continue
-            if (kotlin.math.abs(otherLive.rssi - s.lastRssi) > 12) continue
             val other = repository.signalDao.getById(otherId) ?: continue
             if (engine.isCorroboratingPoliceDevice(other)) {
-                return "co-located " + (other.label ?: other.name ?: other.address)
+                policeNear.add(otherId to otherLive.rssi)
+                names[otherId] = other.label ?: other.name ?: other.address
             }
         }
-        return null
+        val confirmed = fleetCoSightings.observe(s.id, fleetRssi, policeNear, System.currentTimeMillis())
+        return confirmed?.let { "co-located " + (names[it] ?: it) + " (repeated co-sightings)" }
     }
 
     private fun startMaintenanceLoop() {
@@ -887,6 +909,7 @@ class ScanService : LifecycleService() {
     private fun pauseScanning() {
         pausedScanning = true
         PowerStatus.setPaused(true)
+        ScanWatchdog.setScanPaused(this, true)
         stopBleScan()
         updateNotification()
     }

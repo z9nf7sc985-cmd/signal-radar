@@ -119,6 +119,33 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** v1.6.1: add the devices around you now to the saved baseline without wiping it. */
+    fun addToBaseline() {
+        viewModelScope.launch {
+            val now = System.currentTimeMillis()
+            val live = com.meidaswell.signalradar.scan.LiveState.signals.value
+            val all = repository.signalDao.allSignalsOnce()
+            val ids = all
+                .filter { now - it.lastSeen <= 3 * 60_000L || (live[it.id]?.let { l -> now - l.lastSeen <= 3 * 60_000L } == true) }
+                .map { it.id }
+            if (ids.isNotEmpty()) repository.signalDao.markBaseline(ids)
+            val added = ids.count { id -> all.firstOrNull { it.id == id }?.baseline != true }
+            val total = repository.signalDao.allSignalsOnce().count { it.baseline }
+            val st = com.meidaswell.signalradar.scan.SurveillanceState
+            st.setSweep(st.sweep.value.copy(baselineSavedAt = now, baselineCount = total))
+            Toast.makeText(getApplication(), "Added " + added + " devices · baseline now " + total, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    fun clearBaseline() {
+        viewModelScope.launch {
+            repository.signalDao.clearBaseline()
+            val st = com.meidaswell.signalradar.scan.SurveillanceState
+            st.setSweep(st.sweep.value.copy(baselineSavedAt = 0L, baselineCount = 0))
+            Toast.makeText(getApplication(), "Baseline cleared", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     fun startSweep() {
         val st = com.meidaswell.signalradar.scan.SurveillanceState
         st.sweepEngine.start(System.currentTimeMillis())

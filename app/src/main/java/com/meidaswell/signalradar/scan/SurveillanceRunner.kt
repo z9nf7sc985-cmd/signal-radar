@@ -91,7 +91,7 @@ class SurveillanceRunner(private val context: Context) {
         }
 
         // Tail test
-        runTailTest(now, all, live, loc?.latitude, loc?.longitude, heading)
+        runTailTest(now, all, live, loc?.latitude, loc?.longitude)
 
         // Follow scores every 30 s
         if (now - lastFollowAt >= 30_000L) {
@@ -102,7 +102,6 @@ class SurveillanceRunner(private val context: Context) {
 
     private suspend fun updateFollowScores(all: List<SignalEntity>, now: Long) {
         val dao = db.signalDao()
-        val sd = db.sightingDao()
         val recent = all.filter { now - it.lastSeen <= 7 * 24 * 60 * 60_000L }
         val fpPoints = HashMap<String, MutableList<FollowPoint>>()
         val ptsById = HashMap<String, List<FollowPoint>>()
@@ -127,7 +126,7 @@ class SurveillanceRunner(private val context: Context) {
     }
 
     private fun runTailTest(
-        now: Long, all: List<SignalEntity>, live: Map<String, LiveSignal>, lat: Double?, lon: Double?, heading: Float
+        now: Long, all: List<SignalEntity>, live: Map<String, LiveSignal>, lat: Double?, lon: Double?
     ) {
         val st = SurveillanceState.tail.value
         if (!st.active) { tailWasActive = false; return }
