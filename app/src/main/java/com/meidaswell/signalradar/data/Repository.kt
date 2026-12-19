@@ -202,7 +202,9 @@ class Repository(private val db: AppDatabase) {
         emergencySubtag: String?,
         tagGroup: String?
     ) {
-        db.signalDao().updateLabel(
+        // v1.6.2: serialize with scan read-modify-write so a scan that read the row just before
+        // this save cannot write back the old category/color.
+        mutex.withLock { db.signalDao().updateLabel(
             id = id,
             label = label,
             color = color,
@@ -213,7 +215,8 @@ class Repository(private val db: AppDatabase) {
             manualCategory = manualCategory,
             emergencySubtag = emergencySubtag,
             tagGroup = tagGroup
-        )
+            )
+        }
     }
 
     /**
@@ -246,6 +249,27 @@ class Repository(private val db: AppDatabase) {
         changed
     }
 
+    // v1.6.2: user/service writes to saved fields go through the shared write lock too.
+    suspend fun updatePlatePhoto(id: String, plate: String?, photoPath: String?) =
+        mutex.withLock { db.signalDao().updatePlatePhoto(id, plate, photoPath) }
+
+    suspend fun replaceBaseline(ids: List<String>) = mutex.withLock {
+        db.signalDao().clearBaseline()
+        if (ids.isNotEmpty()) db.signalDao().markBaseline(ids)
+    }
+
+    suspend fun addBaseline(ids: List<String>) = mutex.withLock {
+        if (ids.isNotEmpty()) db.signalDao().markBaseline(ids)
+    }
+
+    suspend fun clearBaseline() = mutex.withLock { db.signalDao().clearBaseline() }
+
+    suspend fun clearRidingAlongAll() = mutex.withLock {
+        for (s in db.signalDao().allSignalsOnce()) if (s.ridingAlong) db.signalDao().setRidingAlong(s.id, false)
+    }
+
+    suspend fun <T> locked(block: suspend () -> T): T = mutex.withLock { block() }
+
     suspend fun clearUnlabeled() {
         mutex.withLock {
             db.signalDao().deleteUnlabeled()
@@ -253,7 +277,7 @@ class Repository(private val db: AppDatabase) {
         }
     }
 
-    suspend fun cleanupSightings(keepDays: Int) {
+    suspend fun cleanupSightings(keepDays: Int) = mutex.withLock {
         val cutoff = System.currentTimeMillis() - keepDays.coerceAtLeast(1) * 24L * 60L * 60L * 1000L
         db.sightingDao().deleteOlderThan(cutoff)
     }
@@ -279,6 +303,9 @@ class Repository(private val db: AppDatabase) {
 
     companion object {
         private val sharedMutex = Mutex()
+
+        /** v1.6.2: run a read-modify-write on signals (e.g. Self-Audit) under the shared write lock. */
+        suspend fun <T> withDbLock(block: suspend () -> T): T = sharedMutex.withLock { block() }
         private val sharedLastSightingAt = java.util.Collections.synchronizedMap(mutableMapOf<String, Long>())
 
         fun signalId(type: String, address: String): String {

@@ -45,6 +45,8 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.CancellationException
 
 class ScanService : LifecycleService() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -67,6 +69,12 @@ class ScanService : LifecycleService() {
     private var locationListener: LocationListener? = null
 
     private var scanningStarted = false
+    /** v1.6.2: every loop/coroutine started by the service, so Stop can cancel them all. */
+    private val scanJobs = mutableListOf<Job>()
+    private val bleStartTimes = ArrayDeque<Long>()
+    private var bleNextStartAllowedAt = 0L
+    private var locationUpdatesActive = false
+    private var pausedLocationApplied = false
     private var notificationManager: NotificationManager? = null
 
     override fun onCreate() {
@@ -100,8 +108,16 @@ class ScanService : LifecycleService() {
             PowerStatus.setPaused(false)
             ScanWatchdog.setScanPaused(this, false)
         } else if (intent?.action == ACTION_START) {
-            // explicit start (user, boot, watchdog): clear any old pause
-            if (!pausedScanning) ScanWatchdog.setScanPaused(this, false)
+            if (intent.getBooleanExtra(EXTRA_USER_START, false)) {
+                // v1.6.2: the user tapped Start in the app: resume even if previously paused
+                pausedScanning = false
+                PowerStatus.setPaused(false)
+                ScanWatchdog.setScanPaused(this, false)
+            } else if (!pausedScanning && ScanWatchdog.scanPaused(this)) {
+                // v1.6.2: automatic start (boot auto-start) while the user had paused: stay paused
+                pausedScanning = true
+                PowerStatus.setPaused(true)
+            }
         } else if (!scanningStarted && ScanWatchdog.scanPaused(this)) {
             // v1.6.1: system restart (START_STICKY, null intent) after the user paused: stay paused
             pausedScanning = true
@@ -110,26 +126,31 @@ class ScanService : LifecycleService() {
         prefsScanWanted(true)
 
         startAsForeground()
+        if (scanningStarted) applyPausedLocation()
 
         if (!scanningStarted) {
             scanningStarted = true
+            // v1.6.2: Stop unregisters the Wi-Fi receiver; re-register if the service is started again
+            registerWifiReceiver()
+            pausedLocationApplied = false
             LiveState.setScanning(true)
             startLocationUpdates()
+            if (pausedScanning) applyPausedLocation()
             startBleLoop()
             startWifiLoop()
             startMaintenanceLoop()
             startPoliceLoop()
-            SurveillanceRunner(applicationContext).start(serviceScope)
+            scanJobs.add(SurveillanceRunner(applicationContext).start(serviceScope))
             startPowerLoop()
             registerPowerReceiver()
             ScanWatchdog.schedule(applicationContext)
-            serviceScope.launch {
+            scanJobs.add(serviceScope.launch {
                 try {
                     repository.cleanupSightings(settings.keepDays.value)
                 } catch (e: Exception) {
                     Log.w(TAG, "Initial sighting cleanup failed", e)
                 }
-            }
+            })
         }
         return START_STICKY
     }
@@ -211,63 +232,89 @@ class ScanService : LifecycleService() {
 
     // -------------------- BLE --------------------
 
+    /**
+     * v1.6.2: one supervisor loop that re-evaluates every second, so Pause/Resume, parked/thermal
+     * pulse and the return to full power take effect within ~1 s. (v1.6.1 slept up to 10 minutes
+     * inside the full-power branch, so Resume after Pause, or entering parked pulse, could leave BLE
+     * unchanged for up to 10 minutes.)
+     * Android ignores BLE scans from an app that starts scanning more than 5 times in 30 s, so every
+     * start goes through the [bleStartAllowed] budget.
+     */
     private fun startBleLoop() {
-        serviceScope.launch {
+        scanJobs.add(serviceScope.launch {
             while (isActive) {
                 try {
-                    if (!hasBleScanPermission()) {
-                        delay(15_000)
-                        continue
-                    }
-                    val adapter = bluetoothManager?.adapter
-                    if (adapter == null || !adapter.isEnabled) {
-                        delay(15_000)
-                        continue
-                    }
-                    if (pausedScanning) {
-                        if (bleScanning) stopBleScan()
-                        delay(2_000)
-                        continue
-                    }
-                    if (PowerStatus.mode.value.pulse) {
-                        // Parked / thermal pulse: low-power 10 s scan, then idle ~45 s (wake early if full power resumes)
-                        startBleScan(adapter, lowPower = true)
-                        delay(10_000)
-                        stopBleScan()
-                        var waited = 0L
-                        while (waited < 45_000L && PowerStatus.mode.value.pulse && !pausedScanning) {
-                            delay(1_000); waited += 1_000
-                        }
-                        continue
-                    }
-                    if (!bleScanning || bleLowPower) {
-                        if (bleScanning) stopBleScan()
-                        startBleScan(adapter)
-                    }
-                    delay(BLE_RESTART_MS)
-                    if (adapter.isEnabled && !PowerStatus.mode.value.pulse) {
-                        stopBleScan()
-                        startBleScan(adapter)
-                    }
+                    bleTick()
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: SecurityException) {
                     Log.w(TAG, "BLE permission error", e)
-                    delay(15_000)
                 } catch (e: Exception) {
                     Log.w(TAG, "BLE loop error", e)
-                    delay(15_000)
                 }
+                delay(1_000)
             }
+        })
+    }
+
+    private var bleScanStartedAt = 0L
+    private var bleIdleUntil = 0L
+
+    private fun bleTick() {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (!hasBleScanPermission()) return
+        val adapter = bluetoothManager?.adapter
+        if (adapter == null || !adapter.isEnabled) {
+            if (bleScanning) stopBleScan()
+            return
+        }
+        if (pausedScanning) {
+            if (bleScanning) stopBleScan()
+            return
+        }
+        if (PowerStatus.mode.value.pulse) {
+            // Parked / thermal pulse: low-power 10 s scan, then idle ~45 s
+            if (bleScanning && !bleLowPower) stopBleScan()
+            if (bleScanning) {
+                if (now - bleScanStartedAt >= 10_000L) {
+                    stopBleScan()
+                    bleIdleUntil = now + 45_000L
+                }
+            } else if (now >= bleIdleUntil) {
+                if (startBleScan(adapter, lowPower = true)) bleScanStartedAt = now
+            }
+            return
+        }
+        // Full power
+        if (bleScanning && bleLowPower) stopBleScan()
+        if (!bleScanning) {
+            if (startBleScan(adapter)) bleScanStartedAt = now
+        } else if (now - bleScanStartedAt >= BLE_RESTART_MS) {
+            // periodic restart guards against silent scan stalls
+            stopBleScan()
+            if (startBleScan(adapter)) bleScanStartedAt = now
         }
     }
 
-    private fun startBleScan(adapter: BluetoothAdapter, lowPower: Boolean = false) {
-        if (bleScanning) return
+    /** Android throttles apps that call startScan more than 5 times in 30 s; stay at or below 4. */
+    private fun bleStartAllowed(): Boolean {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now < bleNextStartAllowedAt) return false
+        while (bleStartTimes.isNotEmpty() && now - bleStartTimes.first() > 30_000L) bleStartTimes.removeFirst()
+        if (bleStartTimes.size >= 4) return false
+        bleStartTimes.addLast(now)
+        return true
+    }
+
+    private fun startBleScan(adapter: BluetoothAdapter, lowPower: Boolean = false): Boolean {
+        if (bleScanning) return true
+        if (!bleStartAllowed()) return false
         val scanner = try {
             adapter.bluetoothLeScanner
         } catch (e: SecurityException) {
             Log.w(TAG, "BLE scanner access denied", e)
             null
-        } ?: return
+        } ?: return false
 
         val callback = object : ScanCallback() {
             override fun onScanResult(callbackType: Int, result: ScanResult?) {
@@ -277,6 +324,8 @@ class ScanService : LifecycleService() {
             override fun onScanFailed(errorCode: Int) {
                 Log.w(TAG, "BLE scan failed: $errorCode")
                 bleScanning = false
+                // SCAN_FAILED_SCANNING_TOO_FREQUENTLY = 6: back off so we don't keep failing
+                if (errorCode == 6) bleNextStartAllowedAt = android.os.SystemClock.elapsedRealtime() + 30_000L
             }
         }
 
@@ -304,6 +353,7 @@ class ScanService : LifecycleService() {
         } catch (e: Exception) {
             Log.w(TAG, "BLE start failed", e)
         }
+        return bleScanning
     }
 
     private fun stopBleScan() {
@@ -432,7 +482,7 @@ class ScanService : LifecycleService() {
     }
 
     private fun startWifiLoop() {
-        serviceScope.launch {
+        scanJobs.add(serviceScope.launch {
             while (isActive) {
                 try {
                     val wm = if (pausedScanning) null else wifiManager
@@ -462,7 +512,7 @@ class ScanService : LifecycleService() {
                 // Parked / thermal pulse: slower Wi-Fi cadence
                 delay(if (pausedScanning) 10_000L else if (PowerStatus.mode.value.pulse) base * 3 else base)
             }
-        }
+        })
     }
 
     private fun recordWifiResults(force: Boolean) {
@@ -519,6 +569,7 @@ class ScanService : LifecycleService() {
 
     @android.annotation.SuppressLint("MissingPermission") // guarded by hasLocationPermission()
     private fun applyLocationRate(pulse: Boolean) {
+        if (pausedScanning) return // v1.6.2: location stays off while paused
         if (pulse == locationPulse) return
         val listener = locationListener ?: return
         val lm = locationManager ?: return
@@ -553,6 +604,8 @@ class ScanService : LifecycleService() {
             }
         }
         locationListener = listener
+        locationUpdatesActive = true
+        locationPulse = false
 
         try {
             lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 2000L, 0f, listener, Looper.getMainLooper())
@@ -640,7 +693,7 @@ class ScanService : LifecycleService() {
     }
 
     private fun startPoliceLoop() {
-        serviceScope.launch {
+        scanJobs.add(serviceScope.launch {
             while (isActive) {
                 delay(250)
                 try {
@@ -649,7 +702,7 @@ class ScanService : LifecycleService() {
                     Log.w(TAG, "Police detection cycle failed", e)
                 }
             }
-        }
+        })
     }
 
     private suspend fun runPoliceDetection() {
@@ -702,7 +755,7 @@ class ScanService : LifecycleService() {
                 val src = a.sourceLabel?.let { " ($it)" } ?: ""
                 val note = "Auto-tagged by Police Detection Mode: ${a.reason}, ${a.confidence}% confidence"
                 val notes = if (s.notes.isNullOrBlank()) note else s.notes + "\n" + note
-                repository.signalDao.autoTagPolice(id, prefix + src, subtag, notes)
+                repository.locked { repository.signalDao.autoTagPolice(id, prefix + src, subtag, notes) }
             }
         }
         if (detections.isNotEmpty()) {
@@ -721,15 +774,20 @@ class ScanService : LifecycleService() {
                 for ((child, parent, conf) in updates) {
                     val ch = ents[child] ?: continue
                     if (conf >= 60 && conf >= ch.linkConfidence) {
-                        repository.signalDao.setLink(child, parent, conf)
+                        repository.locked { repository.signalDao.setLink(child, parent, conf) }
                     } else if (ch.linkedParentId == null && conf > ch.linkConfidence) {
-                        repository.signalDao.setLink(child, null, conf)
+                        repository.locked { repository.signalDao.setLink(child, null, conf) }
                     }
                 }
             } catch (e: Exception) {
                 Log.w(TAG, "Correlation failed", e)
             }
         }
+        // v1.6.2: drop trend histories for signals no longer seen (unbounded growth over long drives)
+        policeRssiHistory.entries.removeIf { (id, q) -> !liveNow.containsKey(id) && (q.isEmpty() || now - q.last().first > 60_000L) }
+        policeDistHistory.entries.removeIf { (id, q) -> !liveNow.containsKey(id) && (q.isEmpty() || now - q.last().first > 60_000L) }
+        if (autoTaggedIds.size > 5000) autoTaggedIds.retainAll(liveNow.keys)
+
         val sorted = detections.sortedBy { it.distanceM }
         LiveState.setPoliceDetections(sorted)
         val closest = beepCandidates.minByOrNull { it.distanceM }
@@ -799,11 +857,19 @@ class ScanService : LifecycleService() {
             }
         }
         val confirmed = fleetCoSightings.observe(s.id, fleetRssi, policeNear, System.currentTimeMillis())
-        return confirmed?.let { "co-located " + (names[it] ?: it) + " (repeated co-sightings)" }
+        if (confirmed != null) {
+            // v1.6.2: remember the live corroboration as a saved link (>= 60), so Self-Audit, which only
+            // sees saved links, does not later untag a Cradlepoint that was validly corroborated.
+            if (s.linkedParentId == null || s.linkConfidence < 60) {
+                repository.locked { repository.signalDao.setLink(s.id, confirmed, 60) }
+            }
+            return "co-located " + (names[confirmed] ?: confirmed) + " (repeated co-sightings)"
+        }
+        return null
     }
 
     private fun startMaintenanceLoop() {
-        serviceScope.launch {
+        scanJobs.add(serviceScope.launch {
             while (isActive) {
                 delay(5000)
                 try {
@@ -814,8 +880,8 @@ class ScanService : LifecycleService() {
                     Log.w(TAG, "Maintenance cycle failed", e)
                 }
             }
-        }
-        serviceScope.launch {
+        })
+        scanJobs.add(serviceScope.launch {
             while (isActive) {
                 delay(60L * 60L * 1000L)
                 try {
@@ -824,13 +890,17 @@ class ScanService : LifecycleService() {
                     Log.w(TAG, "Sighting cleanup failed", e)
                 }
             }
-        }
+        })
     }
 
     // -------------------- Lifecycle / helpers --------------------
 
     private fun stopEverything() {
         beeper.release()
+        // v1.6.2: cancel every loop. Previously, if the service was started again before Android
+        // destroyed it after Stop, the old loops kept running and new ones were added on top.
+        for (j in scanJobs) j.cancel()
+        scanJobs.clear()
         scanningStarted = false
         pausedScanning = false
         PowerStatus.setPaused(false)
@@ -850,6 +920,8 @@ class ScanService : LifecycleService() {
             }
         }
         locationListener = null
+        locationUpdatesActive = false
+        locationPulse = false
 
         val receiver = wifiReceiver
         if (receiver != null && wifiReceiverRegistered) {
@@ -911,7 +983,29 @@ class ScanService : LifecycleService() {
         PowerStatus.setPaused(true)
         ScanWatchdog.setScanPaused(this, true)
         stopBleScan()
+        applyPausedLocation()
         updateNotification()
+    }
+
+    /**
+     * v1.6.2: while paused, stop GPS/network location updates (they kept running every 2-15 s before).
+     * On resume, start them again at the current duty-cycle rate.
+     */
+    @android.annotation.SuppressLint("MissingPermission")
+    private fun applyPausedLocation() {
+        if (pausedScanning == pausedLocationApplied) return
+        pausedLocationApplied = pausedScanning
+        val lm = locationManager ?: return
+        val listener = locationListener ?: return
+        try { lm.removeUpdates(listener) } catch (_: Exception) {}
+        locationUpdatesActive = false
+        if (pausedScanning) return
+        if (!hasLocationPermission()) return
+        val interval = if (PowerStatus.mode.value.pulse) 15_000L else 2_000L
+        locationPulse = PowerStatus.mode.value.pulse
+        try { lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, interval, 0f, listener, Looper.getMainLooper()) } catch (_: Exception) {}
+        try { lm.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, interval, 0f, listener, Looper.getMainLooper()) } catch (_: Exception) {}
+        locationUpdatesActive = true
     }
 
     private fun readBattery(): Pair<Boolean, Float?> {
@@ -984,9 +1078,10 @@ class ScanService : LifecycleService() {
 
     private fun startPowerLoop() {
         if (voiceAlerts == null) voiceAlerts = VoiceAlerts(applicationContext)
-        serviceScope.launch {
+        scanJobs.add(serviceScope.launch {
             while (isActive) {
                 try {
+                    applyPausedLocation()
                     evaluatePower()
                     if (!pausedScanning) voiceAlerts?.check(settings.spokenAlerts.value, repository)
                     val liveNow = LiveState.signals.value
@@ -1002,13 +1097,15 @@ class ScanService : LifecycleService() {
                 }
                 delay(5_000L)
             }
-        }
+        })
     }
 
     companion object {
         private const val BLE_DB_THROTTLE_MS = 3_000L
         private const val TAG = "ScanService"
         const val ACTION_START = "com.meidaswell.signalradar.action.START"
+        /** v1.6.2: set by the in-app Start button (not by boot / watchdog). */
+        const val EXTRA_USER_START = "com.meidaswell.signalradar.extra.USER_START"
         const val ACTION_STOP = "com.meidaswell.signalradar.action.STOP"
         const val ACTION_PAUSE = "com.meidaswell.signalradar.action.PAUSE"
         const val ACTION_RESUME = "com.meidaswell.signalradar.action.RESUME"

@@ -25,8 +25,8 @@ class SurveillanceRunner(private val context: Context) {
     private var tailStartedAt = 0L
     private var tailWasActive = false
 
-    fun start(scope: CoroutineScope) {
-        scope.launch {
+    fun start(scope: CoroutineScope): kotlinx.coroutines.Job {
+        return scope.launch {
             while (isActive) {
                 try { tick() } catch (e: Exception) { android.util.Log.w("Surveillance", "tick failed", e) }
                 delay(5_000L)
@@ -76,7 +76,7 @@ class SurveillanceRunner(private val context: Context) {
                 )
             }
             for (h in hits) for (id in h.signalIds) {
-                if (all.firstOrNull { it.id == id }?.ridingAlong != true) dao.setRidingAlong(id, true)
+                if (all.firstOrNull { it.id == id }?.ridingAlong != true) com.meidaswell.signalradar.data.Repository.withDbLock { dao.setRidingAlong(id, true) }
             }
             SurveillanceState.setSweep(
                 SurveillanceState.sweep.value.copy(
@@ -120,7 +120,7 @@ class SurveillanceRunner(private val context: Context) {
             val r = FollowScore.compute(pts, s.isPersonal || (fp != null && fp in fpPersonal))
             val reasons = r.reasons.joinToString("; ")
             if (r.score != s.followScore || r.summary != s.followSummary || reasons != s.followReasons) {
-                dao.updateFollow(s.id, r.score, r.summary, reasons)
+                com.meidaswell.signalradar.data.Repository.withDbLock { dao.updateFollow(s.id, r.score, r.summary, reasons) }
             }
         }
     }

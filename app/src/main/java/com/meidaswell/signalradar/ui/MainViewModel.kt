@@ -81,7 +81,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun updatePlatePhoto(id: String, plate: String?, photoPath: String?) {
-        viewModelScope.launch { repository.signalDao.updatePlatePhoto(id, plate, photoPath) }
+        viewModelScope.launch { repository.updatePlatePhoto(id, plate, photoPath) }
     }
 
     suspend fun sightingCount(id: String): Int = repository.sightingDao.countForSignal(id)
@@ -111,8 +111,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val ids = repository.signalDao.allSignalsOnce()
                 .filter { now - it.lastSeen <= 3 * 60_000L || (live[it.id]?.let { l -> now - l.lastSeen <= 3 * 60_000L } == true) }
                 .map { it.id }
-            repository.signalDao.clearBaseline()
-            if (ids.isNotEmpty()) repository.signalDao.markBaseline(ids)
+            repository.replaceBaseline(ids)
             val st = com.meidaswell.signalradar.scan.SurveillanceState
             st.setSweep(st.sweep.value.copy(baselineSavedAt = now, baselineCount = ids.size))
             Toast.makeText(getApplication(), "Baseline saved: " + ids.size + " nearby devices", Toast.LENGTH_SHORT).show()
@@ -128,7 +127,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val ids = all
                 .filter { now - it.lastSeen <= 3 * 60_000L || (live[it.id]?.let { l -> now - l.lastSeen <= 3 * 60_000L } == true) }
                 .map { it.id }
-            if (ids.isNotEmpty()) repository.signalDao.markBaseline(ids)
+            repository.addBaseline(ids)
             val added = ids.count { id -> all.firstOrNull { it.id == id }?.baseline != true }
             val total = repository.signalDao.allSignalsOnce().count { it.baseline }
             val st = com.meidaswell.signalradar.scan.SurveillanceState
@@ -139,7 +138,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun clearBaseline() {
         viewModelScope.launch {
-            repository.signalDao.clearBaseline()
+            repository.clearBaseline()
             val st = com.meidaswell.signalradar.scan.SurveillanceState
             st.setSweep(st.sweep.value.copy(baselineSavedAt = 0L, baselineCount = 0))
             Toast.makeText(getApplication(), "Baseline cleared", Toast.LENGTH_SHORT).show()
@@ -160,7 +159,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun clearRidingAlong() {
         viewModelScope.launch {
-            for (s in repository.signalDao.allSignalsOnce()) if (s.ridingAlong) repository.signalDao.setRidingAlong(s.id, false)
+            repository.clearRidingAlongAll()
         }
     }
 

@@ -102,8 +102,14 @@ fun BaselineSweepDialog(viewModel: MainViewModel, onDismiss: () -> Unit) {
                     if (!sweep.active) Button(onClick = { viewModel.startSweep() }) { Text("Start Sweep") }
                     else Button(onClick = { viewModel.stopSweep() }) { Text("Stop Sweep") }
                 }
+                // v1.6.2: show saved-baseline devices separately from Personal-tagged ones
+                // (sweep.baselineCount counts both, which made the number jump around confusingly)
+                val allForBaseline by viewModel.allSignalsRecent.collectAsStateWithLifecycle()
+                val savedBaseline = allForBaseline.count { it.baseline }
+                val personalKnown = allForBaseline.count { it.isPersonal && !it.baseline }
                 Text(
-                    "Baseline: " + sweep.baselineCount + " known" +
+                    "Baseline: " + savedBaseline + " saved" +
+                        (if (personalKnown > 0) " + " + personalKnown + " Personal" else "") +
                         (if (sweep.baselineSavedAt > 0) " · saved " + fmt.format(Date(sweep.baselineSavedAt)) else "") +
                         (if (sweep.active) " · SWEEP RUNNING · " + sweep.trackedCount + " new signals tracked" else " · sweep off"),
                     style = MaterialTheme.typography.bodySmall,

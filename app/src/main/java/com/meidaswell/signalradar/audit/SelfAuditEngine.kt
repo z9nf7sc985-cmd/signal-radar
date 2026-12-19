@@ -41,6 +41,10 @@ class SelfAuditEngine(private val context: Context, private val db: AppDatabase)
         const val STATIONARY_RADIUS_M = 25f
         private val mutex = Mutex()
 
+        /** v1.6.2: the auto-tag note records when a generic fleet router was elevated by corroboration. */
+        fun noteSaysCorroborated(s: SignalEntity): Boolean =
+            s.notes?.contains("corroborated by") == true
+
         fun isAutoTaggedPolice(s: SignalEntity): Boolean =
             s.notes?.contains(AUTO_TAG_NOTE) == true &&
                 (s.label?.startsWith("Police Vehicle") == true || s.label?.startsWith("Police Scanner / Radio") == true)
@@ -106,6 +110,10 @@ class SelfAuditEngine(private val context: Context, private val db: AppDatabase)
     }
 
     suspend fun run(trigger: String): AuditReport = mutex.withLock {
+        com.meidaswell.signalradar.data.Repository.withDbLock { runLocked(trigger) }
+    }
+
+    private suspend fun runLocked(trigger: String): AuditReport {
         val dao = db.signalDao()
         var reclassified = 0
         var demoted = 0
@@ -132,7 +140,8 @@ class SelfAuditEngine(private val context: Context, private val db: AppDatabase)
                 // ignore the auto-written "Police Vehicle" label, which would otherwise look like a police name
                 val a = PoliceDetectionEngine.assess(s.copy(label = null))
                 val generic = PoliceDetectionEngine.isGenericFleet(s)
-                val corroborated = generic && fleetLinkedToPolice(s, dao)
+                // v1.6.2: also honor a corroboration recorded in the auto-tag note (live repeated co-sightings)
+                val corroborated = generic && (fleetLinkedToPolice(s, dao) || noteSaysCorroborated(s))
                 val stillPolice = a.isPoliceTarget &&
                     !(generic && a.tier == PoliceMatchTier.FLEET_ROUTER && !corroborated) &&
                     s.category != DeviceCategory.BUILDING_FACILITY.code
@@ -180,7 +189,7 @@ class SelfAuditEngine(private val context: Context, private val db: AppDatabase)
             }
         }
 
-        AuditReport(System.currentTimeMillis(), checked, reclassified, demoted, fixed, trigger)
+        return AuditReport(System.currentTimeMillis(), checked, reclassified, demoted, fixed, trigger)
     }
 
     private suspend fun fleetLinkedToPolice(s: SignalEntity, dao: com.meidaswell.signalradar.data.SignalDao): Boolean {

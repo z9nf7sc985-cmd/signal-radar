@@ -157,6 +157,7 @@ fun SignalRadarRoot(viewModel: MainViewModel = viewModel()) {
                                 } else {
                                     val intent = Intent(context, ScanService::class.java)
                                         .setAction(ScanService.ACTION_START)
+                                        .putExtra(ScanService.EXTRA_USER_START, true)
                                     ContextCompat.startForegroundService(context, intent)
                                 }
                             },

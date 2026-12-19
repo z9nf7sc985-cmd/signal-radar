@@ -107,6 +107,8 @@ class VoiceAlerts(private val context: Context) {
 
     fun shutdown() {
         try { tts?.stop(); tts?.shutdown() } catch (_: Exception) {}
+        // v1.6.2: release audio focus if stopped mid-utterance (onDone never fires then)
+        abandonFocus()
         tts = null
         ready = false
     }

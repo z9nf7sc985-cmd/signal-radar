@@ -134,6 +134,9 @@ fun MapScreen(viewModel: MainViewModel) {
     var stepIndex by remember { mutableStateOf(0) }
     var lastRouteAt by remember { mutableStateOf(0L) }
     var offRouteSince by remember { mutableStateOf(0L) }
+    // v1.6.2: last along-route progress (not snapshot state: updated while drawing the bottom bar)
+    val routeAlong = remember { doubleArrayOf(Double.NaN) }
+    val routeAlongKey = remember { intArrayOf(Int.MIN_VALUE) }
 
     var searchOpen by remember { mutableStateOf(false) }
     var searchText by remember { mutableStateOf("") }
@@ -684,8 +687,17 @@ fun MapScreen(viewModel: MainViewModel) {
             ) {
                 Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     // v1.6.1: remaining distance/ETA from the route polyline ahead of the current position
+                    // v1.6.2: forward-progress tracking so loops / out-and-back routes stay on the current pass
                     val progress = if (r != null && loc != null && r.points.size >= 2) {
-                        com.meidaswell.signalradar.nav.RouteProgress.remaining(r.points, loc.latitude, loc.longitude, r.distanceMeters, r.durationSeconds)
+                        val rp = com.meidaswell.signalradar.nav.RouteProgress
+                        val key = rp.routeKey(r.points)
+                        val (res, along) = rp.remaining(
+                            r.points, loc.latitude, loc.longitude, r.distanceMeters, r.durationSeconds,
+                            routeAlong[0].takeIf { !it.isNaN() && routeAlongKey[0] == key }, key.takeIf { routeAlongKey[0] == key }
+                        )
+                        routeAlong[0] = along ?: Double.NaN
+                        routeAlongKey[0] = key
+                        res
                     } else null
                     val remaining = progress?.remainingMeters ?: straight
                     val etaSec = if (progress != null && r != null && r.durationSeconds > 0) progress.remainingSeconds else null
