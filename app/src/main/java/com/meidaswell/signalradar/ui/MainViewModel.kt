@@ -159,6 +159,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun pruneNow() {
+        viewModelScope.launch {
+            try {
+                val now = System.currentTimeMillis()
+                val removed = repository.pruneRawSignals(settings.pruneRetentionHours.value, now)
+                settings.savePruneStatus(now, removed, "manual")
+                Toast.makeText(getApplication(), "Pruned " + removed + " raw signals", Toast.LENGTH_SHORT).show()
+            } catch (e: Exception) {
+                Toast.makeText(getApplication(), "Prune failed: " + e.message, Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
     companion object {
         /**
          * Estimated distance in meters:

@@ -107,6 +107,12 @@ interface SignalDao {
     @Query("SELECT * FROM signals WHERE trackerFingerprint = :fp")
     suspend fun signalsWithFingerprint(fp: String): List<SignalEntity>
 
+    @Query("DELETE FROM signals WHERE id IN (:ids)")
+    suspend fun deleteSignalsByIds(ids: List<String>)
+
+    @Query("DELETE FROM sightings WHERE signalId IN (:ids)")
+    suspend fun deleteSightingsForSignals(ids: List<String>)
+
     @Query("SELECT COUNT(*) FROM signals")
     suspend fun count(): Int
 

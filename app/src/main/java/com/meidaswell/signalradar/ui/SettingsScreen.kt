@@ -69,6 +69,29 @@ fun SettingsScreen(
     val selfAuditEnabled by settings.selfAuditEnabled.collectAsStateWithLifecycle()
     val auditReport by settings.auditReport.collectAsStateWithLifecycle()
     val auditScope = rememberCoroutineScope()
+    val dutyCycle by settings.dutyCycleEnabled.collectAsStateWithLifecycle()
+    val boostPlugged by settings.boostWhenPlugged.collectAsStateWithLifecycle()
+    val thermalGuard by settings.thermalGuard.collectAsStateWithLifecycle()
+    val spokenAlerts by settings.spokenAlerts.collectAsStateWithLifecycle()
+    val autoStartBoot by settings.autoStartOnBoot.collectAsStateWithLifecycle()
+    val autoPrune by settings.autoPruneEnabled.collectAsStateWithLifecycle()
+    val pruneRetention by settings.pruneRetentionHours.collectAsStateWithLifecycle()
+    val pruneStatus by settings.pruneStatus.collectAsStateWithLifecycle()
+    val batteryContext = androidx.compose.ui.platform.LocalContext.current
+    val lifecycleOwnerForBattery = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    var batteryExempt by remember { mutableStateOf(false) }
+    androidx.compose.runtime.DisposableEffect(lifecycleOwnerForBattery) {
+        val check = {
+            batteryExempt = try {
+                (batteryContext.getSystemService(android.content.Context.POWER_SERVICE) as android.os.PowerManager)
+                    .isIgnoringBatteryOptimizations(batteryContext.packageName)
+            } catch (_: Exception) { false }
+        }
+        check()
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, e -> if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) check() }
+        lifecycleOwnerForBattery.lifecycle.addObserver(obs)
+        onDispose { lifecycleOwnerForBattery.lifecycle.removeObserver(obs) }
+    }
     var auditRunning by remember { mutableStateOf(false) }
     val auditContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
 
@@ -365,6 +388,95 @@ fun SettingsScreen(
             onClick = { viewModel.exportIncidentLog() },
             modifier = Modifier.fillMaxWidth()
         ) { Text("Export Incident Log (CSV + JSON)") }
+
+        HorizontalDivider()
+        Text("Always-On Efficiency & Hands-Free", style = MaterialTheme.typography.titleLarge, color = Color(0xFF69F0AE))
+        SettingToggleRow(
+            title = "Duty-cycle scanning",
+            subtitle = "Full scan power while driving. After about 2 minutes parked, switches to a slow low-power pulse (BLE 10 s every ~55 s, slower Wi-Fi and GPS) to save battery and heat. Wakes to full power as soon as you move.",
+            checked = dutyCycle,
+            onCheckedChange = { settings.setDutyCycleEnabled(it) }
+        )
+        SettingToggleRow(
+            title = "Boost scan when plugged in",
+            subtitle = "While plugged into car USB/AC power, stay in full scan mode even when parked (unless thermally throttled).",
+            checked = boostPlugged,
+            onCheckedChange = { settings.setBoostWhenPlugged(it) }
+        )
+        SettingToggleRow(
+            title = "Thermal throttle guard",
+            subtitle = "If battery temperature reaches 42°C (107.6°F), drops to slow pulse scanning even while driving or charging, and returns to normal below 39°C (102.2°F).",
+            checked = thermalGuard,
+            onCheckedChange = { settings.setThermalGuard(it) }
+        )
+        SettingToggleRow(
+            title = "Spoken voice alerts",
+            subtitle = "Speaks short alerts (\"Police closing ahead\", \"Tracker riding along\", \"Unknown device riding along\", \"High follow score\") over Bluetooth/car audio, ducking music. At most once per signal every ~50 s.",
+            checked = spokenAlerts,
+            onCheckedChange = { settings.setSpokenAlerts(it) }
+        )
+        SettingToggleRow(
+            title = "Auto-start on boot",
+            subtitle = "Start scanning automatically after the phone restarts. The watchdog also restarts scanning about every 15 minutes if Samsung battery management killed it while you hadn't stopped it.",
+            checked = autoStartBoot,
+            onCheckedChange = { settings.setAutoStartOnBoot(it) }
+        )
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Text("Battery Protection", style = MaterialTheme.typography.bodyLarge)
+            Text(
+                if (batteryExempt) "Exempt from battery optimization: yes" else "Exempt from battery optimization: no. Samsung may put Signal Radar to sleep in the background.",
+                style = MaterialTheme.typography.bodySmall,
+                color = if (batteryExempt) Color(0xFF69F0AE) else Color(0xFFFFD180)
+            )
+            if (!batteryExempt) {
+                OutlinedButton(onClick = {
+                    val pkg = batteryContext.packageName
+                    try {
+                        batteryContext.startActivity(
+                            android.content.Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, android.net.Uri.parse("package:" + pkg))
+                                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                        )
+                    } catch (_: Exception) {
+                        try {
+                            batteryContext.startActivity(
+                                android.content.Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                        } catch (_: Exception) {}
+                    }
+                }) { Text("Allow unrestricted battery") }
+            }
+        }
+
+        HorizontalDivider()
+        Text("Auto-Prune Raw Signals", style = MaterialTheme.typography.titleLarge, color = Color(0xFF69F0AE))
+        SettingToggleRow(
+            title = "Auto-prune raw signals",
+            subtitle = "On startup and about hourly, removes old raw background signals past the retention window. Never deletes labeled, tagged, noted, plate/photo, correlated, Police/Fire/EMS/Emergency, Scanner, Tracker, Riding-Along, Baseline or Follow Score 40+ signals.",
+            checked = autoPrune,
+            onCheckedChange = { settings.setAutoPruneEnabled(it) }
+        )
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Text("Retention", style = MaterialTheme.typography.bodyLarge)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(12, 24, 72, 168).forEach { h ->
+                    FilterChip(
+                        selected = pruneRetention == h,
+                        onClick = { settings.setPruneRetentionHours(h) },
+                        label = { Text(com.meidaswell.signalradar.data.PruneRules.retentionLabel(h)) }
+                    )
+                }
+            }
+        }
+        OutlinedButton(onClick = { viewModel.pruneNow() }, modifier = Modifier.fillMaxWidth()) { Text("Prune Now") }
+        Text(
+            pruneStatus?.let {
+                "Last prune: " + java.text.SimpleDateFormat("MMM d, h:mm a", java.util.Locale.US).format(java.util.Date(it.lastAt)) +
+                    " (" + it.trigger + ") · " + it.removed + " raw signals removed"
+            } ?: "Last prune: never",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
 
         OutlinedButton(
             onClick = { confirmClear = true },

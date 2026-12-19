@@ -252,6 +252,20 @@ class Repository(private val db: AppDatabase) {
         db.sightingDao().deleteOlderThan(cutoff)
     }
 
+    /** v1.6.0: delete old raw spam signals (per PruneRules) and their sightings. Returns rows removed. */
+    suspend fun pruneRawSignals(retentionHours: Int, now: Long = System.currentTimeMillis()): Int = mutex.withLock {
+        val all = db.signalDao().allSignalsOnce()
+        val parents = all.mapNotNull { it.linkedParentId }.toSet()
+        val retention = PruneRules.retentionMs(retentionHours)
+        val ids = all.filter { PruneRules.shouldPrune(it, it.id in parents, now, retention) }.map { it.id }
+        for (chunk in ids.chunked(400)) {
+            db.signalDao().deleteSightingsForSignals(chunk)
+            db.signalDao().deleteSignalsByIds(chunk)
+        }
+        db.sightingDao().deleteOrphans()
+        ids.size
+    }
+
     private fun weight(rssi: Int): Double {
         val clamped = rssi.coerceIn(-100, -20)
         return 10.0.pow((clamped + 100) / 20.0)

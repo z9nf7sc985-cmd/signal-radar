@@ -23,6 +23,7 @@ class SignalRadarApp : Application() {
         createNotificationChannels()
         reclassifyIfUpgraded()
         startSelfAudit()
+        com.meidaswell.signalradar.scan.ScanWatchdog.schedule(this)
     }
 
     /** v1.4.1: self-audit on launch and every 10 minutes while the app process is active, when enabled. */
@@ -41,6 +42,24 @@ class SignalRadarApp : Application() {
                         android.util.Log.w("SignalRadarApp", "Self-audit failed", e)
                     }
                 }
+                // v1.6.0 auto-prune: on startup and about hourly
+                try {
+                    val now = System.currentTimeMillis()
+                    if (settings.autoPruneEnabled.value && (first || now - settings.lastAutoPruneAt >= 60 * 60_000L)) {
+                        settings.lastAutoPruneAt = now
+                        val removed = Repository(AppDatabase.getInstance(applicationContext))
+                            .pruneRawSignals(settings.pruneRetentionHours.value, now)
+                        settings.savePruneStatus(now, removed, if (first) "startup" else "hourly")
+                    }
+                } catch (e: Exception) {
+                    android.util.Log.w("SignalRadarApp", "Auto-prune failed", e)
+                }
+                // keep device-protected copy of boot setting current (for locked boot)
+                try {
+                    createDeviceProtectedStorageContext()
+                        .getSharedPreferences("signal_radar_boot", Context.MODE_PRIVATE)
+                        .edit().putBoolean("auto_start_on_boot", settings.autoStartOnBoot.value).apply()
+                } catch (_: Exception) {}
                 first = false
                 kotlinx.coroutines.delay(10 * 60_000L)
             }

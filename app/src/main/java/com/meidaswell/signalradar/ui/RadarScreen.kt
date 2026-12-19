@@ -198,6 +198,7 @@ fun RadarScreen(viewModel: MainViewModel) {
             .padding(horizontal = 10.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
+        ScanPowerChip()
         if (policeMode) {
             PoliceHudCard(
                 detections = policeDetections,

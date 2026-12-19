@@ -474,6 +474,7 @@ fun MapScreen(viewModel: MainViewModel) {
                     label = { Text("Clear stale") }
                 )
             }
+            ScanPowerChip()
           }
           if (searchOpen) {
             OutlinedTextField(

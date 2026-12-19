@@ -5,7 +5,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-class Settings private constructor(context: Context) {
+class Settings private constructor(private val context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("signal_radar_settings", Context.MODE_PRIVATE)
 
     private val _scanIntervalSec = MutableStateFlow(prefs.getInt(KEY_SCAN_INTERVAL, 30).coerceIn(30, 300))
@@ -126,6 +126,60 @@ class Settings private constructor(context: Context) {
             .putInt("audit_fixed", r.fixed).putString("audit_trigger", r.trigger).apply()
         _auditReport.value = r
     }
+
+    // v1.6.0 efficiency: duty cycle, boot auto-start, auto-prune
+    private val _dutyCycleEnabled = MutableStateFlow(prefs.getBoolean("duty_cycle_enabled", true))
+    val dutyCycleEnabled: StateFlow<Boolean> = _dutyCycleEnabled.asStateFlow()
+    fun setDutyCycleEnabled(v: Boolean) { _dutyCycleEnabled.value = v; prefs.edit().putBoolean("duty_cycle_enabled", v).apply() }
+
+    private val _autoStartOnBoot = MutableStateFlow(prefs.getBoolean("auto_start_on_boot", true))
+    val autoStartOnBoot: StateFlow<Boolean> = _autoStartOnBoot.asStateFlow()
+    fun setAutoStartOnBoot(v: Boolean) {
+        _autoStartOnBoot.value = v
+        prefs.edit().putBoolean("auto_start_on_boot", v).apply()
+        try {
+            val dp = context.createDeviceProtectedStorageContext()
+            dp.getSharedPreferences("signal_radar_boot", android.content.Context.MODE_PRIVATE)
+                .edit().putBoolean("auto_start_on_boot", v).apply()
+        } catch (_: Exception) {}
+    }
+
+    private val _autoPruneEnabled = MutableStateFlow(prefs.getBoolean("auto_prune_enabled", true))
+    val autoPruneEnabled: StateFlow<Boolean> = _autoPruneEnabled.asStateFlow()
+    fun setAutoPruneEnabled(v: Boolean) { _autoPruneEnabled.value = v; prefs.edit().putBoolean("auto_prune_enabled", v).apply() }
+
+    private val _pruneRetentionHours = MutableStateFlow(prefs.getInt("prune_retention_hours", 24).let { if (it in listOf(12, 24, 72, 168)) it else 24 })
+    val pruneRetentionHours: StateFlow<Int> = _pruneRetentionHours.asStateFlow()
+    fun setPruneRetentionHours(v: Int) {
+        val c = if (v in listOf(12, 24, 72, 168)) v else 24
+        _pruneRetentionHours.value = c
+        prefs.edit().putInt("prune_retention_hours", c).apply()
+    }
+
+    data class PruneStatus(val lastAt: Long, val removed: Int, val trigger: String)
+    private val _pruneStatus = MutableStateFlow(
+        prefs.getLong("prune_last_at", 0L).let { if (it == 0L) null else PruneStatus(it, prefs.getInt("prune_removed", 0), prefs.getString("prune_trigger", "") ?: "") }
+    )
+    val pruneStatus: StateFlow<PruneStatus?> = _pruneStatus.asStateFlow()
+    fun savePruneStatus(at: Long, removed: Int, trigger: String) {
+        prefs.edit().putLong("prune_last_at", at).putInt("prune_removed", removed).putString("prune_trigger", trigger).apply()
+        _pruneStatus.value = PruneStatus(at, removed, trigger)
+    }
+    var lastAutoPruneAt: Long
+        get() = prefs.getLong("prune_last_auto_at", 0L)
+        set(value) { prefs.edit().putLong("prune_last_auto_at", value).apply() }
+
+    private val _spokenAlerts = MutableStateFlow(prefs.getBoolean("spoken_alerts", true))
+    val spokenAlerts: StateFlow<Boolean> = _spokenAlerts.asStateFlow()
+    fun setSpokenAlerts(v: Boolean) { _spokenAlerts.value = v; prefs.edit().putBoolean("spoken_alerts", v).apply() }
+
+    private val _boostWhenPlugged = MutableStateFlow(prefs.getBoolean("boost_when_plugged", true))
+    val boostWhenPlugged: StateFlow<Boolean> = _boostWhenPlugged.asStateFlow()
+    fun setBoostWhenPlugged(v: Boolean) { _boostWhenPlugged.value = v; prefs.edit().putBoolean("boost_when_plugged", v).apply() }
+
+    private val _thermalGuard = MutableStateFlow(prefs.getBoolean("thermal_guard", true))
+    val thermalGuard: StateFlow<Boolean> = _thermalGuard.asStateFlow()
+    fun setThermalGuard(v: Boolean) { _thermalGuard.value = v; prefs.edit().putBoolean("thermal_guard", v).apply() }
 
     private val _correlationMinCoSightings = MutableStateFlow(prefs.getInt("correlation_min_co_sightings", 4).coerceIn(4, 10))
     val correlationMinCoSightings: StateFlow<Int> = _correlationMinCoSightings.asStateFlow()

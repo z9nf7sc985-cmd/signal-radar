@@ -21,6 +21,7 @@ import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
 import android.net.wifi.WifiManager
+import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Looper
@@ -83,10 +84,21 @@ class ScanService : LifecycleService() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
         if (intent?.action == ACTION_STOP) {
+            prefsScanWanted(false)
             stopEverything()
             stopSelf()
             return START_NOT_STICKY
         }
+        if (intent?.action == ACTION_PAUSE) {
+            startAsForeground()
+            pauseScanning()
+            return START_STICKY
+        }
+        if (intent?.action == ACTION_RESUME) {
+            pausedScanning = false
+            PowerStatus.setPaused(false)
+        }
+        prefsScanWanted(true)
 
         startAsForeground()
 
@@ -98,6 +110,10 @@ class ScanService : LifecycleService() {
             startWifiLoop()
             startMaintenanceLoop()
             startPoliceLoop()
+            SurveillanceRunner(applicationContext).start(serviceScope)
+            startPowerLoop()
+            registerPowerReceiver()
+            ScanWatchdog.schedule(applicationContext)
             serviceScope.launch {
                 try {
                     repository.cleanupSightings(settings.keepDays.value)
@@ -144,11 +160,9 @@ class ScanService : LifecycleService() {
     }
 
     private fun buildScanNotification(count: Int): Notification {
-        val stopIntent = Intent(this, ScanService::class.java).setAction(ACTION_STOP)
-        val stopPending = PendingIntent.getService(
-            this,
-            2,
-            stopIntent,
+        val paused = PowerStatus.paused.value
+        fun svcPending(action: String, code: Int) = PendingIntent.getService(
+            this, code, Intent(this, ScanService::class.java).setAction(action),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val contentIntent = PendingIntent.getActivity(
@@ -157,15 +171,26 @@ class ScanService : LifecycleService() {
             Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
+        val now = System.currentTimeMillis()
+        val live = LiveState.signals.value
+        val mode = if (paused) "Paused" else PowerStatus.mode.value.label
+        val temp = PowerStatus.tempC.value
+        val police = LiveState.policeDetections.value.size
+        val trackers = PowerStatus.trackerCount.value
+        val summary = mode + (if (temp != null && PowerStatus.mode.value == PowerState.Mode.THERMAL) String.format(java.util.Locale.US, " %.1f°C", temp) else "") +
+            " · " + count + " nearby · Police " + police + " · Tracker/Riding " + trackers
         return NotificationCompat.Builder(this, SignalRadarApp.CHANNEL_SCANNING)
             .setSmallIcon(R.drawable.ic_radar)
-            .setContentTitle("Signal Radar")
-            .setContentText("Scanning — $count signals nearby")
+            .setContentTitle("Signal Radar · " + mode)
+            .setContentText(summary)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(summary))
             .setOngoing(true)
             .setOnlyAlertOnce(true)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setContentIntent(contentIntent)
-            .addAction(0, "Stop", stopPending)
+            .addAction(0, if (paused) "Resume" else "Pause", svcPending(if (paused) ACTION_RESUME else ACTION_PAUSE, 3))
+            .addAction(0, "Stop", svcPending(ACTION_STOP, 2))
             .build()
     }
 
@@ -192,11 +217,28 @@ class ScanService : LifecycleService() {
                         delay(15_000)
                         continue
                     }
-                    if (!bleScanning) {
+                    if (pausedScanning) {
+                        if (bleScanning) stopBleScan()
+                        delay(2_000)
+                        continue
+                    }
+                    if (PowerStatus.mode.value.pulse) {
+                        // Parked / thermal pulse: low-power 10 s scan, then idle ~45 s (wake early if full power resumes)
+                        startBleScan(adapter, lowPower = true)
+                        delay(10_000)
+                        stopBleScan()
+                        var waited = 0L
+                        while (waited < 45_000L && PowerStatus.mode.value.pulse && !pausedScanning) {
+                            delay(1_000); waited += 1_000
+                        }
+                        continue
+                    }
+                    if (!bleScanning || bleLowPower) {
+                        if (bleScanning) stopBleScan()
                         startBleScan(adapter)
                     }
                     delay(BLE_RESTART_MS)
-                    if (adapter.isEnabled) {
+                    if (adapter.isEnabled && !PowerStatus.mode.value.pulse) {
                         stopBleScan()
                         startBleScan(adapter)
                     }
@@ -211,7 +253,7 @@ class ScanService : LifecycleService() {
         }
     }
 
-    private fun startBleScan(adapter: BluetoothAdapter) {
+    private fun startBleScan(adapter: BluetoothAdapter, lowPower: Boolean = false) {
         if (bleScanning) return
         val scanner = try {
             adapter.bluetoothLeScanner
@@ -231,7 +273,10 @@ class ScanService : LifecycleService() {
             }
         }
 
-        val scanMode = if (settings.batterySaver.value) {
+        bleLowPower = lowPower
+        val scanMode = if (lowPower) {
+            ScanSettings.SCAN_MODE_LOW_POWER
+        } else if (settings.batterySaver.value) {
             ScanSettings.SCAN_MODE_BALANCED
         } else {
             ScanSettings.SCAN_MODE_LOW_LATENCY
@@ -267,6 +312,7 @@ class ScanService : LifecycleService() {
         bleScanner = null
         bleCallback = null
         bleScanning = false
+        bleLowPower = false
     }
 
     private fun handleBleResult(result: ScanResult) {
@@ -380,7 +426,7 @@ class ScanService : LifecycleService() {
         serviceScope.launch {
             while (isActive) {
                 try {
-                    val wm = wifiManager
+                    val wm = if (pausedScanning) null else wifiManager
                     if (wm != null) {
                         val scanStart = System.currentTimeMillis()
                         val started = try {
@@ -403,7 +449,9 @@ class ScanService : LifecycleService() {
                 } catch (e: Exception) {
                     Log.w(TAG, "Wi-Fi loop error", e)
                 }
-                delay(settings.scanIntervalSec.value.coerceAtLeast(30) * 1000L)
+                val base = settings.scanIntervalSec.value.coerceAtLeast(30) * 1000L
+                // Parked / thermal pulse: slower Wi-Fi cadence
+                delay(if (pausedScanning) 10_000L else if (PowerStatus.mode.value.pulse) base * 3 else base)
             }
         }
     }
@@ -458,6 +506,17 @@ class ScanService : LifecycleService() {
     }
 
     // -------------------- Location --------------------
+
+    private fun applyLocationRate(pulse: Boolean) {
+        if (pulse == locationPulse) return
+        val listener = locationListener ?: return
+        val lm = locationManager ?: return
+        locationPulse = pulse
+        try { lm.removeUpdates(listener) } catch (_: Exception) {}
+        val interval = if (pulse) 15_000L else 2_000L
+        try { lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, interval, 0f, listener, Looper.getMainLooper()) } catch (_: Exception) {}
+        try { lm.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, interval, 0f, listener, Looper.getMainLooper()) } catch (_: Exception) {}
+    }
 
     private fun startLocationUpdates() {
         if (!hasLocationPermission()) {
@@ -751,6 +810,11 @@ class ScanService : LifecycleService() {
     private fun stopEverything() {
         beeper.release()
         scanningStarted = false
+        pausedScanning = false
+        PowerStatus.setPaused(false)
+        unregisterPowerReceiver()
+        voiceAlerts?.shutdown()
+        voiceAlerts = null
         LiveState.setScanning(false)
         LiveState.clear()
         stopBleScan()
@@ -806,11 +870,125 @@ class ScanService : LifecycleService() {
         }
     }
 
+    // -------------------- v1.6.0 power / duty cycle / thermal / voice --------------------
+
+    private val powerState = PowerState()
+    private var pausedScanning = false
+    private var bleLowPower = false
+    private var locationPulse = false
+    private var powerReceiver: BroadcastReceiver? = null
+    private var voiceAlerts: VoiceAlerts? = null
+    private var lastFix: Location? = null
+
+    private fun prefsScanWanted(wanted: Boolean) {
+        getSharedPreferences("signal_radar_runtime", MODE_PRIVATE).edit().putBoolean("scan_wanted", wanted).apply()
+    }
+
+    private fun pauseScanning() {
+        pausedScanning = true
+        PowerStatus.setPaused(true)
+        stopBleScan()
+        updateNotification()
+    }
+
+    private fun readBattery(): Pair<Boolean, Float?> {
+        return try {
+            val i = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            val plugged = (i?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0
+            val t = i?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE) ?: Int.MIN_VALUE
+            plugged to (if (t == Int.MIN_VALUE) null else t / 10f)
+        } catch (e: Exception) {
+            false to null
+        }
+    }
+
+    private fun registerPowerReceiver() {
+        if (powerReceiver != null) return
+        val r = object : BroadcastReceiver() {
+            override fun onReceive(c: Context?, intent: Intent?) {
+                if (intent?.action == ACTION_RESUME) {
+                    pausedScanning = false
+                    PowerStatus.setPaused(false)
+                }
+                evaluatePower()
+            }
+        }
+        val f = IntentFilter().apply {
+            addAction(Intent.ACTION_POWER_CONNECTED)
+            addAction(Intent.ACTION_POWER_DISCONNECTED)
+            addAction(ACTION_RESUME)
+        }
+        try {
+            ContextCompat.registerReceiver(this, r, f, ContextCompat.RECEIVER_NOT_EXPORTED)
+            powerReceiver = r
+        } catch (e: Exception) {
+            Log.w(TAG, "Power receiver registration failed", e)
+        }
+    }
+
+    private fun unregisterPowerReceiver() {
+        powerReceiver?.let { try { unregisterReceiver(it) } catch (_: Exception) {} }
+        powerReceiver = null
+    }
+
+    private fun evaluatePower() {
+        val now = System.currentTimeMillis()
+        val loc = LocationTracker.location.value
+        var moved = 0f
+        val prev = lastFix
+        if (loc != null && prev != null) moved = prev.distanceTo(loc)
+        if (loc != null) lastFix = loc
+        val (charging, temp) = readBattery()
+        val mode = powerState.update(
+            now = now,
+            speedMps = LocationTracker.speed.value,
+            movedM = moved,
+            dutyEnabled = settings.dutyCycleEnabled.value,
+            charging = charging,
+            boostWhenPlugged = settings.boostWhenPlugged.value,
+            tempC = temp,
+            thermalGuardEnabled = settings.thermalGuard.value
+        )
+        val changed = mode != PowerStatus.mode.value
+        PowerStatus.set(mode, temp, charging)
+        applyLocationRate(mode.pulse)
+        if (changed) {
+            // wake BLE immediately when returning to full power
+            if (!mode.pulse && bleLowPower) stopBleScan()
+            updateNotification()
+        }
+    }
+
+    private fun startPowerLoop() {
+        if (voiceAlerts == null) voiceAlerts = VoiceAlerts(applicationContext)
+        serviceScope.launch {
+            while (isActive) {
+                try {
+                    evaluatePower()
+                    if (!pausedScanning) voiceAlerts?.check(settings.spokenAlerts.value, repository)
+                    val liveNow = LiveState.signals.value
+                    val tNow = System.currentTimeMillis()
+                    PowerStatus.setTrackerCount(
+                        repository.signalDao.allSignalsOnce().count {
+                            (it.trackerType != null || it.ridingAlong) && (tNow - it.lastSeen <= 120_000L || liveNow.containsKey(it.id))
+                        }
+                    )
+                    updateNotification()
+                } catch (e: Exception) {
+                    Log.w(TAG, "Power/voice cycle failed", e)
+                }
+                delay(5_000L)
+            }
+        }
+    }
+
     companion object {
         private const val BLE_DB_THROTTLE_MS = 3_000L
         private const val TAG = "ScanService"
         const val ACTION_START = "com.meidaswell.signalradar.action.START"
         const val ACTION_STOP = "com.meidaswell.signalradar.action.STOP"
+        const val ACTION_PAUSE = "com.meidaswell.signalradar.action.PAUSE"
+        const val ACTION_RESUME = "com.meidaswell.signalradar.action.RESUME"
         const val NOTIF_ID = 1001
         private const val BLE_RESTART_MS = 10L * 60L * 1000L
     }
