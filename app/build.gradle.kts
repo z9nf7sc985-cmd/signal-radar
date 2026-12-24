@@ -12,8 +12,8 @@ android {
         applicationId = "com.meidaswell.signalradar"
         minSdk = 26
         targetSdk = 35
-        versionCode = 10
-        versionName = "1.6.2"
+        versionCode = 11
+        versionName = "1.7.0"
     }
 
     signingConfigs {
@@ -70,6 +70,11 @@ dependencies {
     ksp("androidx.room:room-compiler:2.6.1")
 
     implementation("org.osmdroid:osmdroid-android:6.1.20")
+
+    // v1.7.0: bundled on-device OCR for the offline plate / VIN scanner
+    implementation("com.google.mlkit:text-recognition:16.0.1")
+
+    testImplementation("junit:junit:4.13.2")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
 }

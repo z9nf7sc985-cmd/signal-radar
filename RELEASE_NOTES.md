@@ -1,24 +1,26 @@
-# Signal Radar v1.6.2
+# Signal Radar v1.7.0
 
-Second-pass audit release: bug fixes and reliability improvements. Installs over v1.6.1 and earlier (same package, same signing key). Saved signals, labels, tags, plates, photos and baseline are kept. No database change (still version 5).
+Detection upgrades and a new Scanner hub. Installs over v1.6.2 and earlier (same package, same signing key). Saved signals, labels, tags, plates, photos and baseline are kept. Database upgrades from version 5 to version 6 (adds detection columns only).
 
-**Download:** `SignalRadar-v1.6.2.apk` (versionCode 10, Android 8.0+).
+**Download:** `SignalRadar-v1.7.0.apk` (versionCode 11, Android 8.0+, built for Samsung Galaxy S9+ / Android 10). Offline-first and fully passive: it only listens to advertisements the phone already receives.
 
-## Bug fixes
-- **BLE could stay wrong for up to 10 minutes after Resume or when parking:** While scanning at full power, the Bluetooth loop slept up to 10 minutes between checks. If you paused and then resumed, Bluetooth scanning stayed off until that sleep ended; when you parked, full-power Bluetooth scanning kept running instead of switching to the parked pulse. The loop now checks every second, so Pause/Resume and parked/thermal changes apply within about 1 second.
-- **Bluetooth scan-start limit:** Every Bluetooth scan start now goes through a budget of at most 4 starts per 30 seconds (Android ignores an app's scans if it starts more than 5 times in 30 seconds), and if Android reports "scanning too frequently" the app waits 30 seconds before trying again.
-- **Pause left GPS running:** Pausing stopped Bluetooth and Wi-Fi but left GPS/network location updates running every 2–15 s. Location updates now stop while paused and restart on Resume.
-- **Boot auto-start ignored Pause:** If you had paused scanning and the phone rebooted, auto-start on boot started scanning again. Boot auto-start now stays paused. Tapping **Start** in the app still resumes normally.
-- **Stop then quick Start:** Stop cancelled the foreground state but left the background loops running and unregistered the Wi-Fi results receiver. If scanning was started again before Android destroyed the service, loops could pile up and Wi-Fi results from the receiver were missed. Stop now cancels every loop, and starting again re-registers the Wi-Fi receiver.
-- **Self-Audit could untag a corroborated Cradlepoint:** A generic fleet router (Cradlepoint etc.) raised to Police by 2+ repeated live co-sightings with a police device had no saved link, and Self-Audit only checked saved links, so it could remove that valid auto-tag at the next audit. The live corroboration is now saved as a link, and Self-Audit also honors the "corroborated by" note.
-- **Remaining save races:** Label/category saves, plate/photo saves, baseline changes, clearing Riding-Along, police auto-tag, correlation links, follow-score updates and Self-Audit writes now all use the same shared database lock as scan writes, so a scan or audit that read a row just before your edit can't write back the old category/color.
-- **Navigation on loops / out-and-back routes:** Remaining distance/ETA picked the closest route segment, which on a route that passes the same road twice (out-and-back, loop) could latch onto the other pass and show the wrong remaining distance. It now tracks forward progress along the route. In a simulated out-and-back drive the old method was off by up to the full route length; the new one stayed within 80 m.
-- **Baseline count:** The Baseline panel counted saved baseline devices and Personal-tagged devices together, so the number didn't match what Replace/Add reported. It now shows "N saved" plus "+ M Personal" separately.
-- **Spoken alerts:** Audio focus is now released when the service stops mid-announcement.
-- **Memory:** Police RSSI/distance trend histories no longer keep entries for signals that are gone.
+## Detection upgrades
+1. **Moving vs Stationary auto-classifier** - uses the GPS spread of each signal's sightings. Signals get a *Moving* or *Stationary* badge, and the Signals list has Moving / Stationary filter chips.
+2. **Expanded passive signatures** - FAA Drone Remote ID (BLE service 0xFFFA), body-worn / in-car video (Axon company ID 0x034D and names, WatchGuard/Motorola, Getac, Digital Ally), Wi-Fi cameras and ESP32 modules, and OBD/GPS fleet trackers (Samsara, Geotab, Verizon Connect, Bouncie, Zubie). These are neutral labels. Generic Cradlepoint / Sierra Wireless / Peplink fleet routers are labelled "fleet router (neutral)" and are not treated as police.
+3. **BLE advertisement fingerprinting** - parses company IDs, service UUIDs, appearance, TX power, Apple Continuity types and the AD structure to build a stable fingerprint, and shows when the same fingerprint appears under other (rotated) MAC addresses. Generic advertisements (Apple Nearby Info/Handoff/Find My, Microsoft, Google, flags-only) are marked "generic" and never used to link MACs.
+4. **Multi-radio vehicle clustering** - groups moving BLE + Wi-Fi signals that are heard together at the same places over a sustained stretch (at least 3 minutes) into a "Vehicle cluster" badge.
+5. **Smoothed RSSI and closing speed** - median-of-3 + EMA smoothing, with closing/opening rate in dB/s. Wi-Fi signals show their band (2.4 / 5 / 6 GHz), and Wi-Fi Direct (`DIRECT-*`) networks are flagged.
 
-## Checks
-- Real SQLite migration tests from database versions 1, 2, 3 and 4 to version 5: all existing signal and sighting data (labels, notes, tag groups, plates, photos, sightings) preserved, integrity check ok, schema matches a fresh version 5 database (Room accepts the default values left by added columns).
-- Release build successful; Android Lint: 0 errors.
+## Scanner hub (new bottom tab)
+- **Hidden-Device Sweep (offline):** lock onto any live Bluetooth/Wi-Fi signal for a Geiger-style beep rate, RSSI bar and peak hold; magnetometer sweep with baseline zero and spike alert; camera lens finder with torch, contrast filter and bright-spot counter. (The S9+ camera has an IR-cut filter, so lens reflections are the reliable cue.)
+- **Redding / Shasta police & fire radio:** lists the 12 public Broadcastify feeds for Shasta County and plays them through Broadcastify's official web player inside the tab. Broadcastify's direct audio links require a login/Premium account (checked with curl: HTTP 401 "Login required"), so in-app background playback uses a custom direct stream URL you provide. Custom streams play in the background through a media foreground service, duck while spoken alerts talk, and show a clear offline message.
+- **USB RTL-SDR:** detects RTL2832U dongles over USB, Redding/Shasta frequency presets, and an rtl_tcp client with NFM/WFM demodulation and a signal meter. Requires an RTL2832U dongle, USB-C OTG adapter and an rtl_tcp driver app. Digital P25 (Redding P25) cannot be decoded.
+- **License plate / VIN scanner (offline):** camera or gallery photo read by bundled on-device ML Kit OCR; VIN check-digit validation; save a detected plate onto a saved signal.
 
-Dashcam Mode is not included.
+Dashcam Mode remains deferred.
+
+## Verification
+- 16 unit tests for the new logic, all passing.
+- Migrations v1..v5 -> v6 checked: data preserved, schema matches a fresh v6 database for upgrades from v4 and v5.
+- Android Lint: 0 errors.
+- Signed with the existing release key (certificate SHA-256 c2d5a78d...db1f), same as v1.6.2.

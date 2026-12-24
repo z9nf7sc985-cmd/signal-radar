@@ -46,7 +46,19 @@ data class SignalEntity(
     val followSummary: String? = null,
     val followReasons: String? = null,
     val ridingAlong: Boolean = false,
-    val baseline: Boolean = false
+    val baseline: Boolean = false,
+    // v1.7.0 detection upgrades
+    val motionClass: String? = null,
+    val motionSpreadM: Double? = null,
+    val detectTags: String? = null,
+    val advFingerprint: String? = null,
+    val advSummary: String? = null,
+    @androidx.room.ColumnInfo(defaultValue = "0")
+    val advLinkable: Boolean = false,
+    val clusterId: String? = null,
+    val smoothRssi: Int? = null,
+    val closingDbPerSec: Double? = null,
+    val wifiFreqMhz: Int? = null
 ) {
     val isMarked: Boolean
         get() = !label.isNullOrBlank() || alert || tagGroup != null || manualCategory

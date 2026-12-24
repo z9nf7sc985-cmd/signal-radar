@@ -69,6 +69,8 @@ fun SignalBadges(signal: SignalEntity, showReasons: Boolean = false) {
             fontWeight = FontWeight.SemiBold
         )
     }
+    // v1.7.0 detection badges
+    DetectionBadges(signal)
 }
 
 @Composable
@@ -162,4 +164,65 @@ fun BaselineSweepDialog(viewModel: MainViewModel, onDismiss: () -> Unit) {
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } }
     )
+}
+
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+fun DetectionBadges(signal: SignalEntity) {
+    val chips = ArrayList<Pair<String, Color>>()
+    when (signal.motionClass) {
+        com.meidaswell.signalradar.classify.MotionClassifier.MOVING ->
+            chips += ("Moving" + (signal.motionSpreadM?.let { " · " + it.toInt() + " m spread" } ?: "")) to Color(0xFF69F0AE)
+        com.meidaswell.signalradar.classify.MotionClassifier.STATIONARY ->
+            chips += "Stationary" to Color(0xFFB0BEC5)
+    }
+    for (h in com.meidaswell.signalradar.classify.PassiveSignatures.decode(signal.detectTags)) {
+        val c = when (h.code) {
+            com.meidaswell.signalradar.classify.PassiveSignatures.DRONE -> Color(0xFFFFF176)
+            com.meidaswell.signalradar.classify.PassiveSignatures.BODYCAM -> Color(0xFFFFAB91)
+            com.meidaswell.signalradar.classify.PassiveSignatures.CAMERA -> Color(0xFFCE93D8)
+            else -> Color(0xFF80DEEA)
+        }
+        chips += h.label to c
+    }
+    signal.clusterId?.let { chips += ("Vehicle cluster " + it.removePrefix("VC") + " (BLE+Wi-Fi)") to Color(0xFFFFCC80) }
+    val band = com.meidaswell.signalradar.classify.RssiTracker.wifiBand(signal.wifiFreqMhz)
+    if (band != null) chips += (band + " Wi-Fi") to Color(0xFF90CAF9)
+    val closing = signal.closingDbPerSec
+    if (signal.smoothRssi != null && System.currentTimeMillis() - signal.lastSeen < 120_000L) {
+        val trend = when {
+            closing == null -> ""
+            closing >= 0.4 -> " · closing " + String.format(Locale.US, "%.1f", closing) + " dB/s"
+            closing <= -0.4 -> " · opening " + String.format(Locale.US, "%.1f", -closing) + " dB/s"
+            else -> " · steady"
+        }
+        chips += ("Smoothed " + signal.smoothRssi + " dBm" + trend) to Color(0xFFE0E0E0)
+    }
+    if (signal.advLinkable && signal.advFingerprint != null) {
+        chips += ("Adv fp " + signal.advFingerprint) to Color(0xFFB39DDB)
+    }
+    if (chips.isEmpty() && signal.advSummary.isNullOrBlank()) return
+    androidx.compose.foundation.layout.FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        chips.forEach { (t, c) ->
+            Text(
+                text = t,
+                color = c,
+                style = MaterialTheme.typography.labelSmall,
+                modifier = Modifier
+                    .background(c.copy(alpha = 0.14f), RoundedCornerShape(4.dp))
+                    .padding(horizontal = 6.dp, vertical = 2.dp)
+            )
+        }
+    }
+    if (!signal.advSummary.isNullOrBlank()) {
+        Text(
+            text = "Advert: " + signal.advSummary + if (signal.advLinkable) "" else " · generic (not used to link MACs)",
+            color = Color(0xFF90A4AE),
+            style = MaterialTheme.typography.labelSmall
+        )
+    }
 }

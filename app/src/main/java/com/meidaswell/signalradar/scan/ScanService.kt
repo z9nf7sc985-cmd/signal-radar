@@ -424,6 +424,13 @@ class ScanService : LifecycleService() {
 
         val rssi = result.rssi
         val id = Repository.signalId("BLE", address)
+        // v1.7.0: smoothed RSSI uses every advertisement, not only DB writes
+        com.meidaswell.signalradar.classify.DetectionRegistry.recordRssi(id, rssi, System.currentTimeMillis())
+        val fingerprint = try {
+            com.meidaswell.signalradar.classify.BleFingerprint.build(scanRecord?.bytes)
+        } catch (e: Exception) {
+            null
+        }
         val emergencyOnly = settings.emergencyOnlyMode.value
         if (!emergencyOnly) {
             LiveState.markSeen(id, rssi)
@@ -449,7 +456,16 @@ class ScanService : LifecycleService() {
                     bluetoothMajorClass = majorClass,
                     bluetoothDeviceClass = deviceClass,
                     emergencyOnly = emergencyOnly,
-                    tracker = tracker
+                    tracker = tracker,
+                    fingerprint = fingerprint,
+                    signatures = com.meidaswell.signalradar.classify.PassiveSignatures.detect(
+                        type = "BLE",
+                        name = name,
+                        manufacturer = manufacturer,
+                        companyIds = fingerprint?.companyIds ?: emptySet(),
+                        serviceUuids16 = fingerprint?.serviceUuids16 ?: emptySet(),
+                        serviceDataUuids16 = fingerprint?.serviceDataUuids16 ?: emptySet()
+                    )
                 )
                 if (emergencyOnly && recorded) {
                     LiveState.markSeen(id, rssi)
@@ -541,6 +557,8 @@ class ScanService : LifecycleService() {
                 val name = if (ssid.isNullOrBlank() || ssid == "<unknown ssid>") null else ssid
                 val rssi = scanResult.level
                 val id = Repository.signalId("WIFI", bssid)
+                val freq = scanResult.frequency
+                com.meidaswell.signalradar.classify.DetectionRegistry.recordRssi(id, rssi, now)
                 val emergencyOnly = settings.emergencyOnlyMode.value
                 if (!emergencyOnly) {
                     LiveState.markSeen(id, rssi)
@@ -553,7 +571,11 @@ class ScanService : LifecycleService() {
                         manufacturer = null,
                         rssi = rssi,
                         location = LocationTracker.location.value,
-                        emergencyOnly = emergencyOnly
+                        emergencyOnly = emergencyOnly,
+                        signatures = com.meidaswell.signalradar.classify.PassiveSignatures.detect(
+                            type = "WIFI", name = name, manufacturer = null
+                        ),
+                        wifiFreqMhz = freq.takeIf { it > 0 }
                     )
                     if (emergencyOnly && recorded) {
                         LiveState.markSeen(id, rssi)
@@ -879,6 +901,20 @@ class ScanService : LifecycleService() {
                 } catch (e: Exception) {
                     Log.w(TAG, "Maintenance cycle failed", e)
                 }
+            }
+        })
+        // v1.7.0: detection analysis (motion class, smoothed RSSI, vehicle clusters)
+        scanJobs.add(serviceScope.launch(Dispatchers.Default) {
+            delay(10_000L)
+            while (isActive) {
+                try {
+                    if (!pausedScanning) com.meidaswell.signalradar.classify.DetectionAnalyzer.run(repository)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w(TAG, "Detection analysis failed", e)
+                }
+                delay(30_000L)
             }
         })
         scanJobs.add(serviceScope.launch {

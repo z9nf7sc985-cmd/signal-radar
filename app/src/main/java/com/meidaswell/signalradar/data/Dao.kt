@@ -89,6 +89,37 @@ interface SignalDao {
     @Query("UPDATE signals SET lastAlertAt = :ts WHERE id = :id")
     suspend fun setLastAlertAt(id: String, ts: Long)
 
+    @Query(
+        "UPDATE signals SET motionClass = :motion, motionSpreadM = :spread, clusterId = :cluster, " +
+            "smoothRssi = :smooth, closingDbPerSec = :closing WHERE id = :id"
+    )
+    suspend fun updateDetectionAnalysis(
+        id: String,
+        motion: String?,
+        spread: Double?,
+        cluster: String?,
+        smooth: Int?,
+        closing: Double?
+    )
+
+    @Query(
+        "UPDATE signals SET detectTags = COALESCE(:tags, detectTags), " +
+            "advFingerprint = COALESCE(:fp, advFingerprint), advSummary = COALESCE(:summary, advSummary), " +
+            "advLinkable = CASE WHEN :fp IS NULL THEN advLinkable ELSE :linkable END, " +
+            "wifiFreqMhz = COALESCE(:freq, wifiFreqMhz) WHERE id = :id"
+    )
+    suspend fun updateDetectionIdentity(
+        id: String,
+        tags: String?,
+        fp: String?,
+        summary: String?,
+        linkable: Boolean,
+        freq: Int?
+    )
+
+    @Query("SELECT * FROM sightings WHERE timestamp >= :since ORDER BY timestamp ASC")
+    suspend fun sightingsSince(since: Long): List<SightingEntity>
+
     @Query("SELECT * FROM signals")
     suspend fun allSignalsOnce(): List<SignalEntity>
 

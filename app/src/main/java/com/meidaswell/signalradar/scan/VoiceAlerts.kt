@@ -33,9 +33,9 @@ class VoiceAlerts(private val context: Context) {
         }
         tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(utteranceId: String?) {}
-            override fun onDone(utteranceId: String?) { abandonFocus() }
+            override fun onDone(utteranceId: String?) { abandonFocus(); com.meidaswell.signalradar.scanner.RadioDucking.unduck() }
             @Deprecated("Deprecated in Java")
-            override fun onError(utteranceId: String?) { abandonFocus() }
+            override fun onError(utteranceId: String?) { abandonFocus(); com.meidaswell.signalradar.scanner.RadioDucking.unduck() }
         })
     }
 
@@ -74,6 +74,8 @@ class VoiceAlerts(private val context: Context) {
 
     private fun speak(text: String) {
         requestFocus()
+        // v1.7.0: lower the scanner radio stream while a spoken alert plays
+        com.meidaswell.signalradar.scanner.RadioDucking.duck()
         tts?.speak(text, TextToSpeech.QUEUE_ADD, null, "sr-" + System.currentTimeMillis())
     }
 
@@ -109,6 +111,7 @@ class VoiceAlerts(private val context: Context) {
         try { tts?.stop(); tts?.shutdown() } catch (_: Exception) {}
         // v1.6.2: release audio focus if stopped mid-utterance (onDone never fires then)
         abandonFocus()
+        com.meidaswell.signalradar.scanner.RadioDucking.unduck()
         tts = null
         ready = false
     }

@@ -38,7 +38,11 @@ class Repository(private val db: AppDatabase) {
         bluetoothMajorClass: Int? = null,
         bluetoothDeviceClass: Int? = null,
         emergencyOnly: Boolean = false,
-        tracker: com.meidaswell.signalradar.classify.TrackerMatch? = null
+        tracker: com.meidaswell.signalradar.classify.TrackerMatch? = null,
+        // v1.7.0 detection upgrades
+        fingerprint: com.meidaswell.signalradar.classify.BleFingerprint.Fingerprint? = null,
+        signatures: List<com.meidaswell.signalradar.classify.PassiveSignatures.Hit>? = null,
+        wifiFreqMhz: Int? = null
     ): Boolean {
         val id = signalId(type, address)
         val now = System.currentTimeMillis()
@@ -168,6 +172,17 @@ class Repository(private val db: AppDatabase) {
 
             if (tracker != null) {
                 db.signalDao().updateTracker(id, tracker.type, tracker.awayFromOwner, tracker.fingerprint)
+            }
+
+            if (fingerprint != null || !signatures.isNullOrEmpty() || wifiFreqMhz != null) {
+                db.signalDao().updateDetectionIdentity(
+                    id = id,
+                    tags = signatures?.let { com.meidaswell.signalradar.classify.PassiveSignatures.encode(it) },
+                    fp = fingerprint?.hash,
+                    summary = fingerprint?.summary?.takeIf { it.isNotBlank() },
+                    linkable = fingerprint?.linkable ?: false,
+                    freq = wifiFreqMhz
+                )
             }
 
             val last = lastSightingAt[id] ?: 0L

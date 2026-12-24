@@ -9,7 +9,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [SignalEntity::class, SightingEntity::class],
-    version = 5,
+    version = 6,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -55,6 +55,21 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE signals ADD COLUMN motionClass TEXT")
+                db.execSQL("ALTER TABLE signals ADD COLUMN motionSpreadM REAL")
+                db.execSQL("ALTER TABLE signals ADD COLUMN detectTags TEXT")
+                db.execSQL("ALTER TABLE signals ADD COLUMN advFingerprint TEXT")
+                db.execSQL("ALTER TABLE signals ADD COLUMN advSummary TEXT")
+                db.execSQL("ALTER TABLE signals ADD COLUMN advLinkable INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE signals ADD COLUMN clusterId TEXT")
+                db.execSQL("ALTER TABLE signals ADD COLUMN smoothRssi INTEGER")
+                db.execSQL("ALTER TABLE signals ADD COLUMN closingDbPerSec REAL")
+                db.execSQL("ALTER TABLE signals ADD COLUMN wifiFreqMhz INTEGER")
+            }
+        }
+
         @Volatile
         private var instance: AppDatabase? = null
 
@@ -65,7 +80,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "signal_radar.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                     .build()
                     .also { instance = it }
             }

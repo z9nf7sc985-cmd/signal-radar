@@ -23,6 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Place
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
@@ -70,6 +71,7 @@ private val navTabs = listOf(
     NavTab("radar", "Radar", Icons.Default.MyLocation),
     NavTab("map", "Map", Icons.Default.Place),
     NavTab("signals", "Signals", Icons.AutoMirrored.Filled.List),
+    NavTab("scanner", "Scanner", Icons.Default.Search),
     NavTab("settings", "Settings", Icons.Default.Settings)
 )
 
@@ -273,6 +275,7 @@ fun SignalRadarRoot(viewModel: MainViewModel = viewModel()) {
                         initialEmergencyOnly = filterSignalsEmergency
                     )
                 }
+                composable("scanner") { ScannerScreen(viewModel) }
                 composable("settings") {
                     SettingsScreen(
                         viewModel = viewModel,

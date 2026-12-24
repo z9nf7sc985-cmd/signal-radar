@@ -108,6 +108,8 @@ fun SignalsScreen(
     var sortAscending by remember { mutableStateOf(SortField.DISTANCE.defaultAscending) }
     var showFilters by remember { mutableStateOf(false) }
     var activeOnly by remember { mutableStateOf(false) }
+    // v1.7.0: moving / stationary filter
+    var motionFilter by remember { mutableStateOf("ALL") }
     val listStaleTimeoutMs = com.meidaswell.signalradar.util.StaleSignals.timeoutMs(
         viewModel.settings.staleTimeoutMin.collectAsStateWithLifecycle().value
     )
@@ -138,7 +140,7 @@ fun SignalsScreen(
 
     val filteredAndSorted = remember(
         allSignals, live, userLoc, query, transportFilter, tagFilter,
-        categoryFilter, timeFilter, sortField, sortAscending, tick
+        categoryFilter, timeFilter, sortField, sortAscending, tick, motionFilter
     ) {
         val q = query.trim().lowercase()
         val now = tick
@@ -180,7 +182,9 @@ fun SignalsScreen(
                 else -> (now - sig.lastSeen) <= (timeFilter.windowMs ?: Long.MAX_VALUE)
             }
 
-            matchesQuery && matchesTransport && matchesTag && matchesCategory && matchesTime
+            val matchesMotion = motionFilter == "ALL" || sig.motionClass == motionFilter
+
+            matchesQuery && matchesTransport && matchesTag && matchesCategory && matchesTime && matchesMotion
         }
 
         val comparator: Comparator<SignalEntity> = when (sortField) {
@@ -235,6 +239,13 @@ fun SignalsScreen(
                 onClick = { activeOnly = !activeOnly },
                 label = { Text("Active only") }
             )
+            listOf("MOVING" to "Moving", "STATIONARY" to "Stationary").forEach { (code, lbl) ->
+                FilterChip(
+                    selected = motionFilter == code,
+                    onClick = { motionFilter = if (motionFilter == code) "ALL" else code },
+                    label = { Text(lbl) }
+                )
+            }
             FilterChip(
                 selected = tagFilter == TagFilter.EMERGENCY,
                 onClick = {
@@ -551,6 +562,18 @@ private fun SignalCard(
                     text = "$linkedCount linked signal" + (if (linkedCount == 1) "" else "s"),
                     style = MaterialTheme.typography.labelSmall,
                     color = Color(0xFF82B1FF)
+                )
+            }
+
+            // v1.7.0: same advertisement fingerprint seen under other (rotated) MAC addresses
+            val rotations = com.meidaswell.signalradar.classify.DetectionAnalyzer.rotationLinks(signal, allSignals)
+            if (rotations.isNotEmpty()) {
+                Text(
+                    text = "Same advert fingerprint on " + rotations.size + " other MAC" +
+                        (if (rotations.size == 1) "" else "s") + ": " +
+                        rotations.take(3).joinToString(", ") { it.label ?: it.name ?: it.address },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color(0xFFB39DDB)
                 )
             }
 
